@@ -646,6 +646,14 @@ function Wt(e, t) {
   for (let n = 0; n < e.length; n++) if (e[n] !== t[n]) return e[n] - t[n];
   return 0;
 }
+// Height from explicit dimensions first ("1080p" beats a "UHD BluRay" source label),
+// then standalone 4K/UHD tokens, so "144kbps" or "x264-4KiDS" never reads as 4K.
+function resolutionOf(text) {
+  const t = text.toLowerCase(), word = p => new RegExp(`(^|[^a-z0-9])(${p})([^a-z0-9]|$)`).test(t);
+  for (const h of [2160, 1440, 1080, 720, 576, 480]) if (word(h + "[pi]")) return h === 576 ? 480 : h;
+  if (word("4k|uhd|2160")) return 2160;
+  return 0;
+}
 function Bt(e) {
   let t = He(e),
     n = t.toLowerCase(),
@@ -653,7 +661,7 @@ function Bt(e) {
     r = h => new RegExp(`(^|[^a-z0-9])(${h})([^a-z0-9]|$)`).test(n),
     i = r("cam|camrip|hdcam|ts|hdts|telesync|tc|telecine|scr|screener|dvdscr") || s("upscale", "upscaling", "ai-enhanced", "ai enhanced"),
     o = rt(e) ? 1 : 0,
-    l = s("2160p", "4k", "uhd") ? 2160 : s("1440p") ? 1440 : s("1080p", "1080i") ? 1080 : s("720p") ? 720 : s("480p", "576p") ? 480 : 0,
+    l = resolutionOf(n),
     d = qualityOrder(),
     u = l ? d.length - d.indexOf(l) : 0,
     p = s("dolby vision", "dovi") || r("dv"),
@@ -661,7 +669,9 @@ function Bt(e) {
     b = /hdr(?!-?r?ip)/.test(n),
     m = p && (g || b) ? 5 : g ? 4 : b ? 3 : p ? 2 : 1,
     f = s("remux") ? 6 : s("bluray", "blu-ray", "bdrip", "brrip") || r("bd") ? 5 : s("web-dl", "webdl", "web dl") ? 4 : s("webrip", "web-rip", "web rip") || r("web") ? 3 : s("hdtv", "dvdrip", "dvd") ? 1 : 2,
-    y = s("aac", "opus") ? 3 : s("ddp", "dd+", "eac3", "atmos") ? 2 : 1,
+    y = (J.safari || J.edge)
+      ? (s("ddp", "dd+", "eac3", "e-ac-3") && s("atmos") ? 5 : s("ddp", "dd+", "eac3", "e-ac-3") ? 4 : s("aac", "opus") ? 3 : s("ac3") || r("dd") ? 2 : 1)
+      : (s("aac", "opus") ? 3 : s("ddp", "dd+", "eac3", "atmos") ? 2 : 1),
     k = (h => /(?<![0-9])7\.1(?![0-9]|\s?(gb|gib|mb|mib))/.test(h) ? 3 : /(?<![0-9])5\.1(?![0-9]|\s?(gb|gib|mb|mib))/.test(h) ? 2 : /(?<![0-9])2\.0(?![0-9]|\s?(gb|gib|mb|mib))/.test(h) || h.includes("stereo") ? 1 : 0)(n),
     S = e.videoSize || 0;
   if (!S) {
@@ -2129,9 +2139,16 @@ async function ue(e, t, fromStart=false, restart=false) {
   const ready=new Promise(resolve=>{settle=resolve});
   function done(){if(!closed){closed=true;settle()}}
   const hasChoice=()=>groups.some(g=>g.streams.some(stream=>ce(stream)&&rt(stream)));
-  const timer=setTimeout(()=>{grace=true;if(hasChoice())done()},1500);
+  // After the short ranking window, start right away only with a result at the target
+  // resolution. A weaker first result waits a little longer for slower providers.
+  const top=qualityOrder()[0];
+  const strong=()=>{const b=Le(groups.flatMap(g=>g.streams).filter(ce).filter(rt));return !!b&&resolutionOf(He(b))===top};
+  const ready2=()=>grace&&(strong()||patient&&hasChoice());
+  let patient=false;
+  const timer=setTimeout(()=>{grace=true;if(ready2())done()},1500);
+  const soft=setTimeout(()=>{patient=true;if(hasChoice())done()},5000);
   const limit=setTimeout(done,12000);
-  const stop=()=>{clearTimeout(timer);clearTimeout(limit);done()};
+  const stop=()=>{clearTimeout(timer);clearTimeout(soft);clearTimeout(limit);done()};
   const sheet=a("dialog",{class:"lookup","aria-label":"Finding a stream"},D(),a("strong",{},e.name),
     a("span",{},"Finding the best stream…"),
     a("button",{class:"btn small",onclick:()=>{cancelLookup();me(e,t,null,restart)}},"Choose Stream"),
@@ -2141,7 +2158,12 @@ async function ue(e, t, fromStart=false, restart=false) {
   sheet.showModal?.();
   lookupCancel=()=>{stop();sheet.remove()};
   Tt(e,id,group=>{
-    if(!closed){groups.push(group);if(grace&&hasChoice())done()}
+    if(!closed){groups.push(group);if(ready2())done();return}
+    // A late result becomes a backup for this playback only.
+    const cur=L.current;
+    if(token!==lookupId||!cur||cur.closing||cur.videoId!==id||cur.meta?.id!==e.id||!Array.isArray(cur.candidates))return;
+    for(const stream of group.streams)
+      if(ce(stream)&&rt(stream)&&!cur.candidates.some(x=>x.url===stream.url))cur.candidates.push(stream);
   }).then(done,done);
   await ready;
   stop();sheet.remove();
@@ -2432,11 +2454,18 @@ var L = {
     let t = e.v,
       n = t.currentTime,
       s = !t.paused && !t.ended;
+    // Playing but not moving for 20 seconds (not paused, not seeking): try a backup at this spot.
+    e.stallTicks = s && !t.seeking && e.lastPos != null && n === e.lastPos ? (e.stallTicks || 0) + 1 : 0;
+    if (e.stallTicks >= 20 && !e.failed) {
+      e.stallTicks = 0;
+      this.failed("This stream stopped loading", "It hasn't moved for 20 seconds. Try another stream.");
+      return;
+    }
     if(e.nextBtn && t.duration>0){
       const left=Math.ceil(t.duration-n);
       e.nextBtn.textContent=allowNext() && left<=5 ? "Next episode in "+left+"s" : "Next · "+H(e.next);
     }
-    s && e.lastPos != null && n > e.lastPos && n - e.lastPos < 3 && (e.watchedMs += (n - e.lastPos) * 1e3), e.lastPos = n, e.nextBtn && (e.nextBtn.hidden = !(t.duration && t.duration - n < 60)), e.moreBtn && (e.moreBtn.hidden = !vt(n, t.duration)), Date.now() - e.lastSync > 6e4 && this.sync(!1), !e.videoChecked && s && n - (e.firstPos ??= n) > 5 && (e.videoChecked = !0, (t.videoWidth === 0 || t.getVideoPlaybackQuality?.().totalVideoFrames === 0 || "webkitDecodedFrameCount" in t && t.webkitDecodedFrameCount === 0) && (e.audioChecked = !0, this.failed("No picture in this browser", "This file's video format can't play in a browser. Try another stream, or open it in a player app."))), !e.audioChecked && s && n - (e.firstPos ??= n) > 6 && (e.audioChecked = !0, ("webkitAudioDecodedByteCount" in t && t.webkitAudioDecodedByteCount === 0 || t.mozHasAudio === !1) && this.failed("No sound in this browser", "This file's audio (usually Dolby or DTS) can't play in a browser. Try another stream, or open it in a player app.", !0));
+    s && e.lastPos != null && n > e.lastPos && n - e.lastPos < 3 && (e.watchedMs += (n - e.lastPos) * 1e3), e.lastPos = n, e.nextBtn && (e.nextBtn.hidden = !(t.duration && t.duration - n < 60)), e.moreBtn && (e.moreBtn.hidden = !vt(n, t.duration)), Date.now() - e.lastSync > 6e4 && this.sync(!1), !e.videoChecked && s && n - (e.firstPos ??= n) > 5 && (e.videoChecked = !0, (t.videoWidth === 0 || t.getVideoPlaybackQuality?.().totalVideoFrames === 0 || "webkitDecodedFrameCount" in t && t.webkitDecodedFrameCount === 0) && (e.audioChecked = !0, this.failed("No picture in this browser", "This file's video format can't play in a browser. Try another stream, or open it in a player app."))), !e.audioChecked && s && n - (e.firstPos ??= n) > 6 && (e.audioChecked = !0, ("webkitAudioDecodedByteCount" in t && t.webkitAudioDecodedByteCount === 0 || t.mozHasAudio === !1) && this.failed("No sound in this browser", "This file's audio (usually Dolby or DTS) can't play in a browser. Try another stream, or open it in a player app.", !e.candidates?.some(x => x.url !== e.stream.url && !X.isBad(x.url))));
   },
   sync(e) {
     let t = this.current;
