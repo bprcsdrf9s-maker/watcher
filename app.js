@@ -239,6 +239,10 @@ function $t0(e) {
         get isBoard() {
           return o.size === 0;
         },
+        // Live sports and events go to the Live Sports section instead of Home rows.
+        get isSports() {
+          return ["sport", "sports", "events"].includes(r.type.toLowerCase());
+        },
         get isSearchable() {
           return l.has("search") && [...o].every(d => d === "search");
         },
@@ -1420,10 +1424,22 @@ function Ct(e, t, f = !0) {
 var gt = () => c.addons.map(e => e.transportUrl).join() + "|" + c.library.length + "|" + Math.max(0, ...c.library.map(e => e.mtime)) + "|" + !!c.error,
   jt = () => c.library.filter(e => e.isInContinueWatching).sort((e, t) => t.sortDate - e.sortDate),
   Ke = () => c.library.filter(e => e.isInLibrary).sort((e, t) => t.mtime - e.mtime),
-  Ht = () => c.addons.flatMap(e => e.manifest.catalogs.filter(t => t.isBoard).map(t => ({
+  Ht = () => c.addons.flatMap(e => e.manifest.catalogs.filter(t => t.isBoard && !t.isSports).map(t => ({
     addon: e,
     catalog: t
   })));
+// Sports lists, one of each (the same addon can be installed twice), "Live Now" lists first.
+const isLive = item => ["sport", "sports", "events", "tv", "channel"].includes(String(item?.type || "").toLowerCase());
+function sportsCatalogs() {
+  const seen = new Set(), all = [];
+  for (const addon of c.addons) for (const catalog of addon.manifest.catalogs)
+    if (catalog.isBoard && catalog.isSports && !seen.has(catalog.type + "|" + catalog.id + "|" + catalog.name)) {
+      seen.add(catalog.type + "|" + catalog.id + "|" + catalog.name);
+      all.push({addon, catalog});
+    }
+  const live = x => /live/i.test(x.catalog.id + " " + (x.catalog.name || ""));
+  return [...all.filter(live), ...all.filter(x => !live(x))];
+}
 function he() {
   let e = location.hash.slice(1) || "/",
     [t, n] = e.split("?");
@@ -1583,7 +1599,7 @@ function E(e, {
       onclick: event => {
         if (document.querySelector(".title-menu")) {event.preventDefault();return}
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button > 0 || detailOnly) return;
-        if (e.type === "movie" && (n || pref("mode","instant") !== "details")) {
+        if ((e.type === "movie" || isLive(e)) && (n || pref("mode","instant") !== "details")) {
           event.preventDefault();
           ue(e,null);
         }
@@ -1733,6 +1749,14 @@ function Ft(e, t) {
   if(cache.data)f(cache.data);
   else cache.p?.then(h=>{if(h && h===c.recs.data)f(h)});
 
+  const sportsList = sportsCatalogs()[0];
+  if (sportsList) {
+    const slot = a("div");
+    d.before?.(slot);
+    U.catalog(sportsList.addon, sportsList.catalog).then(items => {
+      if (t() && items.length) slot.replaceChildren(O("Live Sports", items.slice(0, 20).map(I => E(I)), {seeAll: "#/shelf/sports"}));
+    }).catch(() => {});
+  }
   let y = Ht(),
     k = y.map(h => h.addon.transportUrl + h.catalog.type + h.catalog.id).join(),
     S = h => {
@@ -2495,7 +2519,7 @@ var L = {
     t.lastSync = Date.now();
     let n = t.v.currentTime,
       s = t.v.duration || 0;
-    (n > 0 || t.watchedMs > 0) && (zt(t.seed, {
+    !isLive(t.meta) && (n > 0 || t.watchedMs > 0) && (zt(t.seed, {
       videoId: t.videoId,
       positionMs: Math.round(n * 1e3),
       durationMs: Number.isFinite(s) ? Math.round(s * 1e3) : 0,
@@ -2517,7 +2541,7 @@ var L = {
     let r = s.v.currentTime,
       i = s.v.duration || 0,
       o = i > 0 && r > i * A.credits;
-    if (!switchingSource && s.started && ownsSession(s.acct?.id,s.acct?.key) && ze.set(s.videoId, o || r < 5 ? null : r, s.acct ? s.acct.id : void 0), !e && s.isMovie && (s.wantsPost || vt(r, i))) {
+    if (!switchingSource && s.started && !isLive(s.meta) && ownsSession(s.acct?.id,s.acct?.key) && ze.set(s.videoId, o || r < 5 ? null : r, s.acct ? s.acct.id : void 0), !e && s.isMovie && (s.wantsPost || vt(r, i))) {
       let l = n;
       n = () => {
         l?.(), nn(s.meta, s.similar);
@@ -3288,7 +3312,7 @@ function spotlight(host,items,active){
 }
 function quickLinks(){
   return a("nav",{class:"shortcuts","aria-label":"Browse collections"},
-    [["Movies","discover?type=movie"],["TV Shows","discover?type=series"],
+    [...(sportsCatalogs().length ? [["Live Sports","shelf/sports"]] : []),["Movies","discover?type=movie"],["TV Shows","discover?type=series"],
      ["New Releases","shelf/new"],["Top 10","shelf/top"],["Family","shelf/family"],["Anime","shelf/anime"]]
      .map(([title,path])=>a("a",{href:"#/"+path},title)));
 }
@@ -3358,7 +3382,25 @@ function likeButton(item){
   function render(){btn.textContent=likes().some(x=>x.id===item.id)?"♥ Favorited":"♡ Favorite"}
   render();return btn;
 }
+// Live Sports: every sports list from your addons, refreshed every minute while the page is open.
+async function sportsPage(host,active){
+  // Rows bring their own side padding, so they sit flush with the page edges like on Home.
+  const content=a("div",{style:{margin:"0 calc(-1 * var(--gutter))"}},D());
+  host.append(a("div",{class:"page"},a("h1",{},"Live Sports"),content));
+  const catalogs=sportsCatalogs();
+  async function load(){
+    const rows=(await Promise.all(catalogs.map(async x=>({...x,items:await U.catalog(x.addon,x.catalog).catch(()=>[])})))).filter(x=>x.items.length);
+    if(!active()||!content.isConnected)return false;
+    content.replaceChildren(...(rows.length?rows.map(x=>O(x.catalog.name||x.addon.manifest.name,x.items.map(v=>E(v)),{
+      seeAll:`#/catalog?addon=${encodeURIComponent(x.addon.transportUrl)}&type=${encodeURIComponent(x.catalog.type)}&id=${encodeURIComponent(x.catalog.id)}`})):
+      [a("div",{class:"empty"},a("h2",{},"No live sports"),catalogs.length?"Nothing is listed right now. Check back closer to game time.":"None of your addons list sports. Add a sports addon in Profile.")]));
+    return true;
+  }
+  if(!await load())return;
+  const timer=setInterval(async()=>{if(!active()||!content.isConnected||!await load())clearInterval(timer)},60000);
+}
 async function collectionPage(host,key,active){
+  if(key==="sports")return sportsPage(host,active);
   const title={likes:"Favorites",history:"Watch History",new:"New Releases",family:"Family",anime:"Anime",top:"Top 10"}[key]||"Explore";
   const content=a("div",{},D());
   host.append(a("div",{class:"page"},a("h1",{},title),quickLinks(),content));
