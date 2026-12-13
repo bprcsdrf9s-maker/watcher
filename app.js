@@ -1343,6 +1343,7 @@ function Nt(e) {
     pv = c.byId.get(t.id)?.raw,
     pid = c.activeId,
     n = !c.byId.get(t.id)?.isInLibrary;
+  if (!n) dropLike(pid, t.id);
   return pe(A.setInLibrary(pv || _e(t), n)), Ye(async (s, r) => {
     let i = A.setInLibrary(await Je(s, t, r), n);
     await $.putLibrary(s,[i]);
@@ -1739,7 +1740,7 @@ function Ft(e, t) {
         seeAll: `#/catalog?addon=${encodeURIComponent(v.addon.transportUrl)}&type=${encodeURIComponent(v.catalog.type)}&id=${encodeURIComponent(v.catalog.id)}`
       }))), setTimeout(() => b(h[0]?.items.slice(0, 8) || []), c.recs.data ? 0 : 2500), !h.length && !u.length && !p.length && c.addons.length && d.append(a("div", {
         class: "empty"
-      }, a("h2", {}, "No catalogs yet"), "None of your addons have catalogs. Add Cinemeta to fill Home.")));
+      }, a("h2", {}, "No catalogs yet"), "None of your addons have catalogs. Add Cinemeta in Profile to fill Home.")));
     };
   c.home.rows && c.home.key === k ? S(c.home.rows) : y.length ? (d.append(D()), Promise.all(y.map(async h => ({
     ...h,
@@ -1753,7 +1754,7 @@ function Ft(e, t) {
     }, S(v);
   })) : c.addons.length || d.append(c.refreshing ? D() : a("div", {
     class: "empty"
-  }, a("h2", {}, "Nothing to show"), "Your account has no addons yet. Add some in My Watcher."));
+  }, a("h2", {}, "Nothing to show"), "Your account has no addons yet. Add some in Profile."));
 }
 function Kt(e) {
   let t = ie(e);
@@ -1954,7 +1955,7 @@ function Xt(e, t) {
     }
   }, oe(o)))))), !s.length) return i.append(a("div", {
     class: "empty"
-  }, a("h2", {}, "Your list is empty"), "Open a movie or show and choose Add to My List. It syncs with Stremio on all your devices."));
+  }, a("h2", {}, "Your list is empty"), "Open a movie or show and choose Add to My List. It syncs across all your devices."));
   i.append(a("div", {
     class: "grid"
   }, s.map(o => E(Z(o)))));
@@ -1974,7 +1975,7 @@ async function Qt(e, t, n, s, r) {
       class: "page"
     }, a("div", {
       class: "empty"
-    }, a("h2", {}, "Couldn't load this title"), "None of your addons have details for it. Add Cinemeta in Stremio, or try again.")));
+    }, a("h2", {}, "Couldn't load this title"), "None of your addons have details for it. Add Cinemeta in Profile, or try again.")));
     return;
   }
   o.type = o.type || t, e.replaceChildren();
@@ -2479,19 +2480,14 @@ var L = {
       return;
     }
     // It started moving again after a startup or loading stall: keep it, and drop the switch.
-    if (e.failedTemp && s && e.lastPos != null && n > e.lastPos) {
-      e.failed = e.failedTemp = e.pendingRetry = e.markOnReplace = !1;
-      e.alertBox.hidden = !0;
-    }
-    // Sound confirmed after a no-sound warning: no switch needed.
-    if (e.pendingRetry && !e.failed && e.audioChecked && "webkitAudioDecodedByteCount" in t && t.webkitAudioDecodedByteCount > 0) {
-      e.pendingRetry = e.markOnReplace = !1;
-    }
+    if (e.failedTemp && s && !t.seeking && e.lastPos != null && n > e.lastPos) this.recovered(e);
+    // Sound came back after a no-sound warning: keep it, and drop the switch and the warning.
+    if (e.alertKind === "sound" && soundState(t) === !0) this.recovered(e);
     if(e.nextBtn && t.duration>0){
       const left=Math.ceil(t.duration-n);
       e.nextBtn.textContent=allowNext() && left<=5 ? "Next episode in "+left+"s" : "Next · "+H(e.next);
     }
-    s && e.lastPos != null && n > e.lastPos && n - e.lastPos < 3 && (e.watchedMs += (n - e.lastPos) * 1e3), e.lastPos = n, e.nextBtn && (e.nextBtn.hidden = !(t.duration && t.duration - n < 60)), e.moreBtn && (e.moreBtn.hidden = !vt(n, t.duration)), Date.now() - e.lastSync > 6e4 && this.sync(!1), !e.videoChecked && s && n - (e.firstPos ??= n) > 5 && (e.videoChecked = !0, (t.videoWidth === 0 || t.getVideoPlaybackQuality?.().totalVideoFrames === 0 || "webkitDecodedFrameCount" in t && t.webkitDecodedFrameCount === 0) && (e.audioChecked = !0, this.failed("No picture in this browser", "This file's video format can't play in a browser. Try another stream, or open it in a player app."))), !e.audioChecked && s && n - (e.firstPos ??= n) > 6 && (e.audioChecked = !0, ("webkitAudioDecodedByteCount" in t && t.webkitAudioDecodedByteCount === 0 || t.mozHasAudio === !1) && this.failed("No sound in this browser", "This file's audio (usually Dolby or DTS) can't play in a browser. Try another stream, or open it in a player app.", !e.candidates?.some(x => x.url !== e.stream.url && !X.isBad(x.url))));
+    s && e.lastPos != null && n > e.lastPos && n - e.lastPos < 3 && (e.watchedMs += (n - e.lastPos) * 1e3), e.lastPos = n, e.nextBtn && (e.nextBtn.hidden = !(t.duration && t.duration - n < 60)), e.moreBtn && (e.moreBtn.hidden = !vt(n, t.duration)), Date.now() - e.lastSync > 6e4 && this.sync(!1), !e.videoChecked && s && n - (e.firstPos ??= n) > 5 && (e.videoChecked = !0, (t.videoWidth === 0 || t.getVideoPlaybackQuality?.().totalVideoFrames === 0 || "webkitDecodedFrameCount" in t && t.webkitDecodedFrameCount === 0) && (e.audioChecked = !0, this.failed("No picture in this browser", "This file's video format can't play in a browser. Try another stream, or open it in a player app."))), !e.audioChecked && s && n - (e.firstPos ??= n) > 6 && (e.audioChecked = !0, soundState(t) === !1 && this.failed("No sound in this browser", "This file's audio (usually Dolby or DTS) can't play in a browser. Try another stream, or open it in a player app.", !e.candidates?.some(x => x.url !== e.stream.url && !X.isBad(x.url))));
   },
   sync(e) {
     let t = this.current;
@@ -2541,10 +2537,21 @@ var L = {
       keepHistory: !0
     }), ue(t, n, !0);
   },
+  // A stall or missing sound cleared by itself: keep this stream and remove only its warning.
+  recovered(s) {
+    const kind = s.alertKind;
+    s.pendingRetry = s.markOnReplace = !1;
+    if (s.failedTemp) s.failed = s.failedTemp = !1;
+    if (kind === "stall" || kind === "sound") { s.alertKind = null; s.alertBox.hidden = !0; }
+  },
   // A backup arrived after this playback failed with nothing to switch to.
   retryPending() {
     const s = this.current;
     if (!s || !s.pendingRetry || s.closing) return;
+    // Check once more right before switching: it may be playing fine again by now.
+    if (s.v.seeking) return;
+    if (s.alertKind === "stall" && (s.v.currentTime || 0) > (s.failPos ?? 0) + 0.25) { this.recovered(s); return; }
+    if (s.alertKind === "sound" && soundState(s.v) === !0) { this.recovered(s); return; }
     if (s.attempt === null || s.attempt >= 2 || !pref("recover", true) || s.acct?.id !== c.activeId || s.acct.key !== te()) { s.pendingRetry = !1; return; }
     const r = s.candidates.filter(l => l.url !== s.stream.url && !X.isBad(l.url)), i = Le(r);
     if (!i) return;
@@ -2563,6 +2570,9 @@ var L = {
     // A hard error hides the stream for a week right away; stalls and silence only when replaced.
     n || (s.failed = !0, s.failedTemp = temporary, temporary || X.mark(s.stream.url)), s.status.textContent = "";
     s.markOnReplace = n || temporary;
+    s.alertKind = n ? "sound" : temporary ? "stall" : "error";
+    // Where it stood when it stalled, so any forward movement afterwards counts as recovery.
+    if (temporary) { s.failPos = s.v.currentTime || 0; if (s.lastPos == null) s.lastPos = s.failPos; }
     let r = s.candidates.filter(l => l.url !== s.stream.url && !X.isBad(l.url)),
       i = Le(r),
       o = s.alertBox;
@@ -2671,7 +2681,7 @@ var L = {
         color: "var(--muted)",
         fontSize: "14px"
       }
-    }, "Your addons didn't find subtitles. Add OpenSubtitles in Stremio to get them."));
+    }, "Your addons didn't find subtitles. Add OpenSubtitles in Profile to get them."));
   },
   toggleMore() {
     let e = this.current;
@@ -3146,6 +3156,13 @@ function xt() {
     };
   return i(), t;
 }
+// Whether the browser is decoding sound: true, false, or null when it can't tell. Detection
+// and recovery read the same signal (Safari/Chrome byte count, Firefox mozHasAudio).
+function soundState(v) {
+  if (v && "webkitAudioDecodedByteCount" in v && typeof v.webkitAudioDecodedByteCount === "number") return v.webkitAudioDecodedByteCount > 0;
+  if (v && typeof v.mozHasAudio === "boolean") return v.mozHasAudio;
+  return null;
+}
 // Addons. Watcher accounts keep theirs on Watcher's server and manage them here;
 // Stremio accounts manage theirs in Stremio.
 function addonSection(profile) {
@@ -3295,12 +3312,39 @@ async function loadCharts(){
 }
 // Favorites were folded into My List. likes() still reads what an older version saved on this
 // browser so mergeLikes() can move it; likeButton stays only for older test hooks.
-function likes(){return w.get("liked."+c.activeId,[])}
+function likes(){const v=w.get("liked."+c.activeId,[]);return Array.isArray(v)?v:[]}
+// The saved list doubles as the "still to add" list: a title leaves it only once the server has it
+// in My List (or the viewer removed it from My List on purpose), so a failed save retries next refresh.
+function dropLike(profile,id){
+  const v=w.get("liked."+profile,null);
+  if(!Array.isArray(v))return;
+  const rest=v.filter(x=>x?.id!==id);
+  w.set("liked."+profile,rest.length?rest:null);
+}
+const importingLikes=new Set();
 function mergeLikes(){
-  const profile=c.activeId,saved=likes();
-  if(!saved.length||!te())return;
-  w.set("liked."+profile,null);
-  for(const item of [...saved].reverse())if(!c.byId.get(item.id)?.isInLibrary)Nt(item);
+  const profile=c.activeId,saved=w.get("liked."+profile,null);
+  if(!te()||!Array.isArray(saved)||!saved.length)return;
+  for(const item of [...saved].reverse()){
+    if(!item||typeof item.id!=="string"||!item.id)continue;
+    const tag=profile+"|"+item.id;
+    if(importingLikes.has(tag))continue;
+    importingLikes.add(tag);
+    const t=Ze(item),before=c.byId.get(t.id)?.raw;
+    if(!c.byId.get(t.id)?.isInLibrary)pe(A.setInLibrary(before||_e(t),!0));
+    Ye(async(key,prof)=>{
+      try{
+        // Only the server's own copy counts as confirmation (the screen may show an unsaved add).
+        const server=(await $.library(key,[t.id]))[0];
+        if(!ownsSession(prof,key))return;
+        if(server&&Ne(server)?.isInLibrary){pe(server,prof);dropLike(prof,t.id);return}
+        const row=A.setInLibrary(server||_e(t),!0);
+        await $.putLibrary(key,[row]);
+        if(!ownsSession(prof,key))return;
+        Cf.add(row._id+"|"+row._mtime);pe(row,prof);dropLike(prof,t.id);
+      }finally{importingLikes.delete(tag)}
+    },null,()=>{if(c.activeId===profile)pe(before||_e(t),profile)},t.id);
+  }
 }
 function likeButton(item){
   const btn=a("button",{class:"btn small",onclick:()=>{
