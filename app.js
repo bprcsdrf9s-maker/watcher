@@ -87,10 +87,16 @@ var j = class extends Error {
     return this.code === 1 || /session/i.test(this.message);
   }
 };
-async function Y(e, t) {
+// Watcher's own accounts answer the same calls as Stremio's account API. Their auth keys
+// start with "w1_", so any call carrying one goes there (watcher-app/accounts-server).
+const WATCHER_API = "https://watcher-accounts.danielayala.workers.dev/api/";
+const isWatcherKey = k => typeof k === "string" && k.startsWith("w1_");
+async function Y(e, t, base) {
   let n;
+  base ||= isWatcherKey(t?.authKey) ? WATCHER_API : "https://api.strem.io/api/";
+  const who = base === WATCHER_API ? "Watcher" : "Stremio";
   try {
-    n = await P("https://api.strem.io/api/" + e, {
+    n = await P(base + e, {
       method: "POST",
       headers: {
         "Content-Type": "application/json"
@@ -98,13 +104,13 @@ async function Y(e, t) {
       body: JSON.stringify(t)
     }, 25e3);
   } catch (s) {
-    throw new j(s.name === "AbortError" ? "Stremio took too long to answer." : "Couldn't reach Stremio. Check your connection.");
+    throw new j(s.name === "AbortError" ? who + " took too long to answer." : "Couldn't reach " + who + ". Check your connection.");
   }
   if (n?.error) {
     let s = n.error;
-    throw new j(typeof s == "string" ? s : s.message || "Stremio returned an error.", s.code || 0);
+    throw new j(typeof s == "string" ? s : s.message || who + " returned an error.", s.code || 0);
   }
-  if (!("result" in (n || {}))) throw new j("Stremio sent an unexpected response.");
+  if (!("result" in (n || {}))) throw new j(who + " sent an unexpected response.");
   return n.result;
 }
 var $ = {
@@ -119,6 +125,17 @@ var $ = {
         authKey: n.authKey,
         email: n.user?.email ?? e
       };
+    },
+    // A Watcher account: no Stremio account needed. New ones start with Cinemeta and OpenSubtitles.
+    async watcherAccount(email, password, create) {
+      let n = await Y(create ? "register" : "login", {email, password}, WATCHER_API);
+      return {authKey: n.authKey, email: n.user?.email ?? email};
+    },
+    async deleteAccount(e) {
+      await Y("deleteAccount", {authKey: e});
+    },
+    async setAddons(e, list) {
+      await Y("addonCollectionSet", {type: "AddonCollectionSet", authKey: e, addons: list});
     },
     async userEmail(e) {
       try {
@@ -1216,7 +1233,7 @@ async function se() {
       if (c.activeId !== t || e !== te()) return;
       if (n instanceof j && n.sessionExpired) {
         let s = N();
-        s && (s.authKey = null, ne()), c.error = "Your Stremio session ended. Sign in again.";
+        s && (s.authKey = null, ne()), c.error = s?.service === "watcher" ? "Your Watcher session ended. Sign in again." : "Your Stremio session ended. Sign in again.";
       } else c.addons.length || (c.error = n.message);
     } finally {
       c.refreshing = null;
@@ -1250,12 +1267,13 @@ async function ft(e, k) {
     $.logout(e.authKey);
     return;
   }
-  t && t.email && e.email && t.email.toLowerCase() !== e.email.toLowerCase() && Xc(t.id);
+  const service = isWatcherKey(e.authKey) ? "watcher" : undefined;
+  t && t.email && e.email && (t.email.toLowerCase() !== e.email.toLowerCase() || t.service !== service) && Xc(t.id);
   t || (t = {
     id: St(),
     name: Ot(e.email),
     avatar: c.profiles.length + 1
-  }, c.profiles.push(t), c.activeId || (c.activeId = t.id)), t.authKey = e.authKey, t.email = e.email;
+  }, c.profiles.push(t), c.activeId || (c.activeId = t.id)), t.authKey = e.authKey, t.email = e.email, t.service = service;
   if (t.id !== c.activeId) {
     ne();
     return;
@@ -1705,7 +1723,7 @@ function Ft(e, t) {
         seeAll: `#/catalog?addon=${encodeURIComponent(v.addon.transportUrl)}&type=${encodeURIComponent(v.catalog.type)}&id=${encodeURIComponent(v.catalog.id)}`
       }))), setTimeout(() => b(h[0]?.items.slice(0, 8) || []), c.recs.data ? 0 : 2500), !h.length && !u.length && !p.length && c.addons.length && d.append(a("div", {
         class: "empty"
-      }, a("h2", {}, "No catalogs yet"), "None of your addons have catalogs. Add Cinemeta in Stremio to fill Home.")));
+      }, a("h2", {}, "No catalogs yet"), "None of your addons have catalogs. Add Cinemeta to fill Home.")));
     };
   c.home.rows && c.home.key === k ? S(c.home.rows) : y.length ? (d.append(D()), Promise.all(y.map(async h => ({
     ...h,
@@ -1719,7 +1737,7 @@ function Ft(e, t) {
     }, S(v);
   })) : c.addons.length || d.append(c.refreshing ? D() : a("div", {
     class: "empty"
-  }, a("h2", {}, "Nothing to show"), "Your Stremio account has no addons."));
+  }, a("h2", {}, "Nothing to show"), "Your account has no addons yet. Add some in My Watcher."));
 }
 function Kt(e) {
   let t = ie(e);
@@ -2770,7 +2788,7 @@ function sn(e) {
     };
   n.append(a("div", {
     class: "settings"
-  }, a("section", {}, a("h2", {}, "Profile"), a("p", {}, t.email ? `Signed in to Stremio as ${t.email}.` : "Signed in to Stremio."), a("div", {
+  }, a("section", {}, a("h2", {}, "Profile"), a("p", {}, (t.service === "watcher" ? "Watcher account" : "Signed in to Stremio") + (t.email ? ` \u00b7 ${t.email}` : "")), a("div", {
     style: {
       display: "flex",
       gap: "10px",
@@ -2786,7 +2804,15 @@ function sn(e) {
     onclick: () => {
       confirm(`Sign ${t.name} out and remove the profile from this browser?`) && (Ge(t.id), location.hash = "#/", M());
     }
-  }, "Sign out"))), a("section", {}, a("h2", {}, "Recommendations"), a("p", {}, "Built from what each profile watches, using Stremio's catalogs and TMDB. To stop seeing a recommended title, press the × on its poster (Not Interested)."), a("img", {
+  }, "Sign out"), t.service === "watcher" ? a("button", {
+    class: "btn small",
+    onclick: async ev => {
+      if (!confirm("Permanently delete this Watcher account? Its My List, Continue Watching, progress and addons are removed on every device. This can't be undone.")) return;
+      ev.target.disabled = !0;
+      try { await $.deleteAccount(t.authKey); Ge(t.id); location.hash = "#/"; M(); }
+      catch (err) { ev.target.disabled = !1; K("Couldn't delete the account: " + err.message); }
+    }
+  }, "Delete account") : null)), addonSection(t), a("section", {}, a("h2", {}, "Recommendations"), a("p", {}, "Built from what each profile watches, using Stremio's catalogs and TMDB. To stop seeing a recommended title, press the × on its poster (Not Interested)."), a("img", {
     src: "tmdb-logo.svg",
     alt: "TMDB",
     style: {
@@ -2925,12 +2951,15 @@ function xt() {
       class: "gate-inner"
     });
   t.append(n);
+  // A Watcher account is all anyone needs; Stremio sign-in stays for people who have one.
+  let mode = e?.service === "watcher" || !e?.email ? (e?.email ? "signin" : "create") : "stremio";
   let s = null,
     r = () => {
       clearInterval(s), s = null;
     },
     i = () => {
       r();
+      const go = next => { mode = next; i(); };
       let l = a("input", {
           class: "input",
           type: "email",
@@ -2941,17 +2970,20 @@ function xt() {
         d = a("input", {
           class: "input",
           type: "password",
-          autocomplete: "current-password",
+          autocomplete: mode === "create" ? "new-password" : "current-password",
+          minlength: mode === "create" ? 8 : null,
+          placeholder: mode === "create" ? "At least 8 characters" : "",
           required: !0
         }),
         u = a("p", {
           class: "error",
           hidden: !0
         }),
+        label = mode === "create" ? "Create account" : "Sign in",
         p = a("button", {
           class: "btn primary",
           type: "submit"
-        }, "Sign in");
+        }, label);
       n.replaceChildren(e ? ge(e.avatar, 84) : a("img", {
         src: "icon.svg",
         alt: "",
@@ -2963,14 +2995,18 @@ function xt() {
         style: {
           marginTop: "18px"
         }
-      }, e ? `Sign in for ${e.name}` : "Sign in to Stremio"), a("form", {
+      }, mode === "create" ? (e ? `Create a Watcher account for ${e.name}` : "Create your Watcher account")
+         : mode === "signin" ? (e ? `Sign in to Watcher for ${e.name}` : "Sign in to Watcher")
+         : e ? `Sign in to Stremio for ${e.name}` : "Sign in with Stremio"), a("form", {
         class: "form",
         onsubmit: async g => {
-          g.preventDefault(), u.hidden = !0, p.disabled = !0, p.textContent = "Signing in\u2026";
+          g.preventDefault(), u.hidden = !0, p.disabled = !0, p.textContent = mode === "create" ? "Creating account\u2026" : "Signing in\u2026";
           try {
-            await ft(await $.login(l.value.trim(), d.value), tk);
+            const account = mode === "stremio" ? await $.login(l.value.trim(), d.value)
+              : await $.watcherAccount(l.value.trim(), d.value, mode === "create");
+            await ft(account, tk);
           } catch (b) {
-            u.textContent = b.message === "Wrong passphrase" ? "That password isn't right." : b.message, u.hidden = !1, p.disabled = !1, p.textContent = "Sign in";
+            u.textContent = b.message === "Wrong passphrase" ? "That password isn't right." : b.message, u.hidden = !1, p.disabled = !1, p.textContent = label;
           }
         }
       }, c.error ? a("p", {
@@ -2982,13 +3018,19 @@ function xt() {
           alignItems: "center",
           flexWrap: "wrap"
         }
-      }, p, a("button", {
+      }, p, mode === "stremio" ? a("button", {
         class: "link-btn",
         type: "button",
         onclick: o
-      }, "Sign in with a code instead")), a("p", {
+      }, "Sign in with a code instead") : null), a("p", {
         class: "hint"
-      }, "Use the same account as Stremio and Watcher on your iPhone. Your library, addons and progress come with it."), c.profiles.some(g => g.authKey && g.id !== e?.id) ? a("button", {
+      }, mode === "create" ? "Just an email and a password \u2014 no Stremio account needed. My List, Continue Watching and your progress follow you to every device."
+        : mode === "signin" ? "Use the same Watcher account as on your iPhone, iPad or Apple TV."
+        : "Use the same account as Stremio and Watcher on your iPhone. Your library, addons and progress come with it."),
+      a("p", {class: "hint"},
+        mode === "create" ? a("button", {class: "link-btn", type: "button", onclick: () => go("signin")}, "Already have a Watcher account? Sign in")
+          : a("button", {class: "link-btn", type: "button", onclick: () => go("create")}, mode === "signin" ? "New to Watcher? Create an account" : "Use a Watcher account instead"),
+        mode !== "stremio" ? a("button", {class: "link-btn", type: "button", onclick: () => go("stremio")}, "Have a Stremio account? Sign in with Stremio") : null), c.profiles.some(g => g.authKey && g.id !== e?.id) ? a("button", {
         class: "link-btn",
         type: "button",
         onclick: () => {
@@ -3037,6 +3079,63 @@ function xt() {
       }
     };
   return i(), t;
+}
+// Addons. Watcher accounts keep theirs on Watcher's server and manage them here;
+// Stremio accounts manage theirs in Stremio.
+function addonSection(profile) {
+  const watcher = profile?.service === "watcher";
+  const box = a("section", {}, a("h2", {}, "Addons"));
+  const list = a("div", {class: "addon-list"});
+  const render = () => list.replaceChildren(...(c.addons.length ? c.addons.map(d => a("div", {class: "addon-row"},
+    a("span", {}, a("strong", {}, d.manifest.name), d.manifest.version ? a("small", {}, " v" + d.manifest.version) : null),
+    watcher && d.manifest.id !== "com.linvo.cinemeta" ? a("button", {class: "btn small", onclick: ev => {
+      ev.target.disabled = !0;
+      changeAddons(list => list.filter(x => x.transportUrl !== d.transportUrl || x.flags?.protected), render);
+    }}, "Remove") : null)) : [a("p", {class: "hint"}, "No addons yet.")]));
+  render();
+  box.append(list);
+  if (!watcher) {
+    box.append(a("p", {class: "hint"}, "Install or remove addons in any Stremio app or at web.stremio.com."));
+    return box;
+  }
+  const input = a("input", {class: "input", type: "url", placeholder: "https://\u2026/manifest.json", autocomplete: "off"});
+  const add = a("button", {class: "btn small", type: "submit"}, "Add addon");
+  box.append(a("form", {class: "addon-add", onsubmit: async ev => {
+    ev.preventDefault();
+    let link = input.value.trim();
+    if (!link) return;
+    if (/^stremio:\/\//i.test(link)) link = "https://" + link.slice(10);
+    if (!/^https?:\/\//i.test(link)) link = "https://" + link;
+    if (!/manifest\.json$/.test(link)) link = link.replace(/\/?$/, "/manifest.json");
+    add.disabled = !0;
+    try {
+      if (!/^https:\/\//i.test(link)) throw new Error("Addon links must start with https://");
+      const manifest = await P(link);
+      if (!manifest || typeof manifest.id !== "string" || typeof manifest.name !== "string" || !Array.isArray(manifest.resources))
+        throw new Error("That link isn't a Stremio-style addon (no valid manifest.json).");
+      await changeAddons(list => [...list.filter(x => x.transportUrl !== link),
+        {transportUrl: link, transportName: "", manifest, flags: {official: !1, protected: !1}}], render);
+      input.value = "";
+    } catch (err) {
+      K(err.message || "Couldn't add that addon.");
+    }
+    add.disabled = !1;
+  }}, input, add), a("p", {class: "hint"}, "Paste an addon's install link (it ends in manifest.json) to add movies, shows or streams. Addons follow your Watcher account to every device."));
+  return box;
+}
+async function changeAddons(edit, done) {
+  const key = te(), profile = c.activeId;
+  if (!isWatcherKey(key)) return;
+  try {
+    const next = edit(await $.addons(key));
+    await $.setAddons(key, next);
+    if (key !== te() || profile !== c.activeId) return;
+    c.addons = De(next); w.set(`cache.${profile}.addons`, next);
+    done?.();
+  } catch (err) {
+    K("Couldn't update addons: " + err.message);
+    done?.();
+  }
 }
 // Presentation and playback choices stay with the selected profile on this browser.
 let lookupId=0, lookupCancel=null, spotlightTimer=null, chartCache=null;

@@ -54,3 +54,4 @@
   .nav .phone-only { display:grid }
   .player .panel { max-width:calc(100vw - 32px); right:16px }
 }
+.addon-list{display:grid;gap:2px;margin:0 0 12px}.addon-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}.addon-row small{color:var(--muted)}.addon-add{display:flex;gap:10px;margin:0 0 10px}.addon-add .input{height:38px}.gate .hint .link-btn{display:block;margin:8px auto 0}
