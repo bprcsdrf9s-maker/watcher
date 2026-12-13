@@ -2149,11 +2149,12 @@ async function ue(e, t, fromStart=false, restart=false) {
   const hasChoice=()=>groups.some(g=>g.streams.some(stream=>ce(stream)&&rt(stream)));
   // After the short ranking window, start right away only with a result at the target
   // resolution. A weaker first result waits a little longer for slower providers.
-  // Strong = target resolution, no camera copy or upscale, a WEB-DL/Blu-ray/remux source and
-  // more than stereo. Camera copies, upscales and stereo WEBRips wait for the 5-second window.
+  // Strong = target resolution, no camera copy or upscale, a WEB-DL/Blu-ray/remux source and a
+  // labeled 5.1 or 7.1 layout. Everything else (stereo, mono, unlabeled audio, camera copies,
+  // upscales) waits for the 5-second window or for every provider to answer.
   const top=qualityOrder()[0];
   const strong=()=>{const b=Le(groups.flatMap(g=>g.streams).filter(ce).filter(rt));if(!b)return false;
-    const sc=Bt(b);return sc[0]===1&&resolutionOf(He(b))===top&&sc[4]>=4&&sc[6]!==1};
+    const sc=Bt(b);return sc[0]===1&&resolutionOf(He(b))===top&&sc[4]>=4&&sc[6]>=2};
   const ready2=()=>grace&&(strong()||patient&&hasChoice());
   let patient=false;
   const timer=setTimeout(()=>{grace=true;if(ready2())done()},1500);
@@ -2172,12 +2173,12 @@ async function ue(e, t, fromStart=false, restart=false) {
     if(!closed){groups.push(group);if(ready2())done();return}
     // A late result becomes a backup for this playback only.
     const cur=L.current;
-    if(token!==lookupId||!cur||cur.closing||cur.videoId!==id||cur.meta?.id!==e.id||!Array.isArray(cur.candidates))return;
+    if(token!==lookupId||!cur||cur.closing||cur.launch!==token||cur.videoId!==id||cur.meta?.id!==e.id||!Array.isArray(cur.candidates))return;
     for(const stream of group.streams)
       if(ce(stream)&&rt(stream)&&!cur.candidates.some(x=>x.url===stream.url))cur.candidates.push(stream);
     // This playback failed before any backup existed: the first one to arrive takes over.
     if(cur.pendingRetry)L.retryPending();
-  }).then(done,done).finally(()=>{const cur=L.current;if(cur&&cur.pendingRetry&&cur.meta?.id===e.id)cur.pendingRetry=false});
+  }).then(done,done).finally(()=>{const cur=L.current;if(cur&&cur.pendingRetry&&cur.launch===token)cur.pendingRetry=false});
   await ready;
   stop();sheet.remove();
   if(token!==lookupId)return;
@@ -2186,7 +2187,7 @@ async function ue(e, t, fromStart=false, restart=false) {
   const choices=groups.flatMap(g=>g.streams).filter(ce).filter(rt);
   const best=Le(choices);
   if(!best){K("No automatic match. Choose another stream.");return me(e,t,null,restart)}
-  L.open({meta:e,video:t,stream:best,candidates:choices,fromStart,offset:restart?0:undefined,attempt:0});
+  L.open({meta:e,video:t,stream:best,candidates:choices,fromStart,offset:restart?0:undefined,attempt:0,launch:token});
 }
 function me(e, t, n, restart=false) {
   cancelLookup();
@@ -2320,7 +2321,7 @@ var L = {
     video: t,
     stream: n,
     candidates: s = [],
-    attempt = null, offset, fromStart: fs
+    attempt = null, offset, fromStart: fs, launch = null
   }) {
     $e();
     this.current && this.close({
@@ -2405,7 +2406,7 @@ var L = {
       meta: e,
       video: t,
       stream: n,
-      candidates: s, attempt, offset:l,
+      candidates: s, attempt, offset:l, launch,
       videoId: r,
       next: i,
       seed: o,
@@ -2468,7 +2469,7 @@ var L = {
       // Nothing has played for 20 seconds after opening (not paused by the viewer, not seeking).
       const v = e.v;
       e.startTicks = !e.failed && !e.closing && !v.paused && !v.seeking ? (e.startTicks || 0) + 1 : 0;
-      if (e.startTicks >= 20) { e.startTicks = 0; this.failed("This stream didn't start", "Nothing played for 20 seconds. Try another stream."); }
+      if (e.startTicks >= 20) { e.startTicks = 0; this.failed("This stream didn't start", "Nothing played for 20 seconds. Try another stream.", !1, !0); }
       return;
     }
     let t = e.v,
@@ -2478,8 +2479,17 @@ var L = {
     e.stallTicks = s && !t.seeking && e.lastPos != null && n === e.lastPos ? (e.stallTicks || 0) + 1 : 0;
     if (e.stallTicks >= 20 && !e.failed) {
       e.stallTicks = 0;
-      this.failed("This stream stopped loading", "It hasn't moved for 20 seconds. Try another stream.");
+      this.failed("This stream stopped loading", "It hasn't moved for 20 seconds. Try another stream.", !1, !0);
       return;
+    }
+    // It started moving again after a startup or loading stall: keep it, and drop the switch.
+    if (e.failedTemp && s && e.lastPos != null && n > e.lastPos) {
+      e.failed = e.failedTemp = e.pendingRetry = e.markOnReplace = !1;
+      e.alertBox.hidden = !0;
+    }
+    // Sound confirmed after a no-sound warning: no switch needed.
+    if (e.pendingRetry && !e.failed && e.audioChecked && "webkitAudioDecodedByteCount" in t && t.webkitAudioDecodedByteCount > 0) {
+      e.pendingRetry = e.markOnReplace = !1;
     }
     if(e.nextBtn && t.duration>0){
       const left=Math.ceil(t.duration-n);
@@ -2543,27 +2553,36 @@ var L = {
     const r = s.candidates.filter(l => l.url !== s.stream.url && !X.isBad(l.url)), i = Le(r);
     if (!i) return;
     s.pendingRetry = !1;
+    // Hidden for a week only now that it's actually replaced (stalls and silence can be temporary).
+    if (s.markOnReplace) X.mark(s.stream.url);
     const position = s.v.currentTime || s.lastPos || s.offset || 0;
-    this.open({meta: s.meta, video: s.video, stream: i, candidates: r, attempt: s.attempt + 1, offset: position});
+    this.open({meta: s.meta, video: s.video, stream: i, candidates: r, attempt: s.attempt + 1, offset: position, launch: s.launch});
     K("Trying another stream…");
   },
-  failed(e, t, n = !1) {
+  // n: a soft problem (no sound) the viewer can choose to keep watching through.
+  // temporary: a startup or loading stall, which can clear by itself.
+  failed(e, t, n = !1, temporary = !1) {
     let s = this.current;
     if (!s || s.failed && !n) return;
-    n || (s.failed = !0, X.mark(s.stream.url)), s.status.textContent = "";
+    // A hard error hides the stream for a week right away; stalls and silence only when replaced.
+    n || (s.failed = !0, s.failedTemp = temporary, temporary || X.mark(s.stream.url)), s.status.textContent = "";
+    s.markOnReplace = n || temporary;
     let r = s.candidates.filter(l => l.url !== s.stream.url && !X.isBad(l.url)),
       i = Le(r),
       o = s.alertBox;
-    const canRetry = !n && s.attempt!==null && s.attempt<2 && pref("recover",true) &&
+    const automatic = s.attempt!==null && s.attempt<2 && pref("recover",true) &&
        s.acct?.id===c.activeId && s.acct.key===te();
-    if(canRetry && i){
+    if(automatic && !n && i){
+      if (s.markOnReplace) X.mark(s.stream.url);
       const position=s.v.currentTime || s.lastPos || s.offset || 0;
-      this.open({meta:s.meta,video:s.video,stream:i,candidates:r,attempt:s.attempt+1,offset:position});
+      this.open({meta:s.meta,video:s.video,stream:i,candidates:r,attempt:s.attempt+1,offset:position,launch:s.launch});
       K("Trying another stream…");
       return;
     }
-    // No backup yet: slower providers may still answer for this playback (see ue).
-    s.pendingRetry = canRetry && !i;
+    // No backup yet (or only a sound problem): slower providers may still answer for this
+    // playback, and the first one to arrive takes over (see ue and retryPending).
+    s.pendingRetry = automatic && (!i || n);
+    if (n && i && automatic) { this.retryPending(); return; }
     o.hidden = !1, o.replaceChildren(a("h3", {}, e), a("p", {}, t), a("div", {
       class: "row-btns"
     }, i ? a("button", {
@@ -2591,6 +2610,7 @@ var L = {
       class: "btn small",
       onclick: () => {
         o.hidden = !0;
+        s.pendingRetry = !1;
       }
     }, "Keep watching") : null));
   },
@@ -3201,7 +3221,8 @@ async function changeAddons(owner, edit, done) {
     if (!sameAccount(owner)) return;
     const next = edit(current);
     await $.setAddons(key, next);
-    w.set(`cache.${profile}.addons`, next);
+    // The profile may have signed in to another account meanwhile: its cache belongs to that one now.
+    if (ownsSession(profile, key)) w.set(`cache.${profile}.addons`, next);
     if (!sameAccount(owner)) return;
     c.addons = De(next);
     done?.();
