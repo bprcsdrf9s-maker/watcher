@@ -598,7 +598,7 @@ function Ve(e) {
   let t = He(e),
     n = t.toLowerCase(),
     s = (...p) => p.some(g => n.includes(g)),
-    r = s("2160p", "4k", "uhd") ? "4K" : s("1440p") ? "1440p" : s("1080p", "1080i") ? "1080p" : s("720p") ? "720p" : s("480p", "576p") ? "SD" : null,
+    r = ({2160: "4K", 1440: "1440p", 1080: "1080p", 720: "720p", 480: "SD"})[resolutionOf(n)] || null,
     i = s("dolby vision", "dovi", ".dv.", " dv ", "dv hdr", "hdr dv", "| dv", "dv |") ? "Dolby Vision" : s("hdr10+", "hdr10plus") ? "HDR10+" : /hdr(?!-?r?ip)/.test(n) ? "HDR" : null,
     o = s("av1") ? "AV1" : s("x265", "h265", "h.265", "hevc") ? "HEVC" : s("x264", "h264", "h.264", "avc") ? "H.264" : null,
     l = s("atmos") ? "Atmos" : s("truehd") ? "TrueHD" : s("dts") ? "DTS" : s("ddp", "dd+", "eac3", "e-ac-3") ? "DD+" : s("ac3", "dd5.1", "dd 5.1") ? "DD" : s("aac") ? "AAC" : s("opus") ? "Opus" : null,
@@ -648,9 +648,17 @@ function Wt(e, t) {
 }
 // Height from explicit dimensions first ("1080p" beats a "UHD BluRay" source label),
 // then standalone 4K/UHD tokens, so "144kbps" or "x264-4KiDS" never reads as 4K.
+// One parser for ranking, badges and launch decisions. "2160p60" and "3840x2160" count;
+// widths decide pixel sizes so a cropped 3840x1600 film is still 4K.
 function resolutionOf(text) {
   const t = text.toLowerCase(), word = p => new RegExp(`(^|[^a-z0-9])(${p})([^a-z0-9]|$)`).test(t);
-  for (const h of [2160, 1440, 1080, 720, 576, 480]) if (word(h + "[pi]")) return h === 576 ? 480 : h;
+  for (const h of [2160, 1440, 1080, 720, 576, 480])
+    if (word(h + "[pi](?:24|25|30|48|50|60|100|120)?(?:fps)?")) return h === 576 ? 480 : h;
+  const dims = t.match(/(?:^|[^0-9])([1-9][0-9]{2,3}) ?[x×] ?([1-9][0-9]{2,3})(?![0-9])/);
+  if (dims) {
+    const width = +dims[1];
+    return width >= 3200 ? 2160 : width >= 2200 ? 1440 : width >= 1700 ? 1080 : width >= 1100 ? 720 : 480;
+  }
   if (word("4k|uhd|2160")) return 2160;
   return 0;
 }
@@ -2141,8 +2149,11 @@ async function ue(e, t, fromStart=false, restart=false) {
   const hasChoice=()=>groups.some(g=>g.streams.some(stream=>ce(stream)&&rt(stream)));
   // After the short ranking window, start right away only with a result at the target
   // resolution. A weaker first result waits a little longer for slower providers.
+  // Strong = target resolution, no camera copy or upscale, a WEB-DL/Blu-ray/remux source and
+  // more than stereo. Camera copies, upscales and stereo WEBRips wait for the 5-second window.
   const top=qualityOrder()[0];
-  const strong=()=>{const b=Le(groups.flatMap(g=>g.streams).filter(ce).filter(rt));return !!b&&resolutionOf(He(b))===top};
+  const strong=()=>{const b=Le(groups.flatMap(g=>g.streams).filter(ce).filter(rt));if(!b)return false;
+    const sc=Bt(b);return sc[0]===1&&resolutionOf(He(b))===top&&sc[4]>=4&&sc[6]!==1};
   const ready2=()=>grace&&(strong()||patient&&hasChoice());
   let patient=false;
   const timer=setTimeout(()=>{grace=true;if(ready2())done()},1500);
@@ -2164,7 +2175,9 @@ async function ue(e, t, fromStart=false, restart=false) {
     if(token!==lookupId||!cur||cur.closing||cur.videoId!==id||cur.meta?.id!==e.id||!Array.isArray(cur.candidates))return;
     for(const stream of group.streams)
       if(ce(stream)&&rt(stream)&&!cur.candidates.some(x=>x.url===stream.url))cur.candidates.push(stream);
-  }).then(done,done);
+    // This playback failed before any backup existed: the first one to arrive takes over.
+    if(cur.pendingRetry)L.retryPending();
+  }).then(done,done).finally(()=>{const cur=L.current;if(cur&&cur.pendingRetry&&cur.meta?.id===e.id)cur.pendingRetry=false});
   await ready;
   stop();sheet.remove();
   if(token!==lookupId)return;
@@ -2450,7 +2463,14 @@ var L = {
   },
   tick() {
     let e = this.current;
-    if (!e || !e.started) return;
+    if (!e) return;
+    if (!e.started) {
+      // Nothing has played for 20 seconds after opening (not paused by the viewer, not seeking).
+      const v = e.v;
+      e.startTicks = !e.failed && !e.closing && !v.paused && !v.seeking ? (e.startTicks || 0) + 1 : 0;
+      if (e.startTicks >= 20) { e.startTicks = 0; this.failed("This stream didn't start", "Nothing played for 20 seconds. Try another stream."); }
+      return;
+    }
     let t = e.v,
       n = t.currentTime,
       s = !t.paused && !t.ended;
@@ -2515,6 +2535,18 @@ var L = {
       keepHistory: !0
     }), ue(t, n, !0);
   },
+  // A backup arrived after this playback failed with nothing to switch to.
+  retryPending() {
+    const s = this.current;
+    if (!s || !s.pendingRetry || s.closing) return;
+    if (s.attempt === null || s.attempt >= 2 || !pref("recover", true) || s.acct?.id !== c.activeId || s.acct.key !== te()) { s.pendingRetry = !1; return; }
+    const r = s.candidates.filter(l => l.url !== s.stream.url && !X.isBad(l.url)), i = Le(r);
+    if (!i) return;
+    s.pendingRetry = !1;
+    const position = s.v.currentTime || s.lastPos || s.offset || 0;
+    this.open({meta: s.meta, video: s.video, stream: i, candidates: r, attempt: s.attempt + 1, offset: position});
+    K("Trying another stream…");
+  },
   failed(e, t, n = !1) {
     let s = this.current;
     if (!s || s.failed && !n) return;
@@ -2522,13 +2554,16 @@ var L = {
     let r = s.candidates.filter(l => l.url !== s.stream.url && !X.isBad(l.url)),
       i = Le(r),
       o = s.alertBox;
-    if(!n && i && s.attempt!==null && s.attempt<2 && pref("recover",true) &&
-       s.acct?.id===c.activeId && s.acct.key===te()){
+    const canRetry = !n && s.attempt!==null && s.attempt<2 && pref("recover",true) &&
+       s.acct?.id===c.activeId && s.acct.key===te();
+    if(canRetry && i){
       const position=s.v.currentTime || s.lastPos || s.offset || 0;
       this.open({meta:s.meta,video:s.video,stream:i,candidates:r,attempt:s.attempt+1,offset:position});
       K("Trying another stream…");
       return;
     }
+    // No backup yet: slower providers may still answer for this playback (see ue).
+    s.pendingRetry = canRetry && !i;
     o.hidden = !1, o.replaceChildren(a("h3", {}, e), a("p", {}, t), a("div", {
       class: "row-btns"
     }, i ? a("button", {
@@ -3119,7 +3154,7 @@ function addonSection(profile) {
     a("span", {}, a("strong", {}, d.manifest.name), d.manifest.version ? a("small", {}, " v" + d.manifest.version) : null),
     watcher && d.manifest.id !== "com.linvo.cinemeta" ? a("button", {class: "btn small", onclick: ev => {
       ev.target.disabled = !0;
-      changeAddons(list => list.filter(x => x.transportUrl !== d.transportUrl || x.flags?.protected), render);
+      changeAddons({profile: c.activeId, key: te()}, list => list.filter(x => x.transportUrl !== d.transportUrl || x.flags?.protected), render);
     }}, "Remove") : null)) : [a("p", {class: "hint"}, "No addons yet.")]));
   render();
   box.append(list);
@@ -3131,6 +3166,8 @@ function addonSection(profile) {
   const add = a("button", {class: "btn small", type: "submit"}, "Add addon");
   box.append(a("form", {class: "addon-add", onsubmit: async ev => {
     ev.preventDefault();
+    // The account this was asked for, fixed before anything is awaited.
+    const owner = {profile: c.activeId, key: te()};
     let link = input.value.trim();
     if (!link) return;
     if (/^stremio:\/\//i.test(link)) link = "https://" + link.slice(10);
@@ -3142,7 +3179,8 @@ function addonSection(profile) {
       const manifest = await P(link);
       if (!manifest || typeof manifest.id !== "string" || typeof manifest.name !== "string" || !Array.isArray(manifest.resources))
         throw new Error("That link isn't a Stremio-style addon (no valid manifest.json).");
-      await changeAddons(list => [...list.filter(x => x.transportUrl !== link),
+      if (!sameAccount(owner)) throw new Error("You switched profiles, so the addon wasn't added. Try again.");
+      await changeAddons(owner, list => [...list.filter(x => x.transportUrl !== link),
         {transportUrl: link, transportName: "", manifest, flags: {official: !1, protected: !1}}], render);
       input.value = "";
     } catch (err) {
@@ -3152,18 +3190,23 @@ function addonSection(profile) {
   }}, input, add), a("p", {class: "hint"}, "Paste an addon's install link (it ends in manifest.json) to add movies, shows or streams. Addons follow your Watcher account to every device."));
   return box;
 }
-async function changeAddons(edit, done) {
-  const key = te(), profile = c.activeId;
-  if (!isWatcherKey(key)) return;
+const sameAccount = owner => owner.profile === c.activeId && owner.key === te();
+// Changes the addons of the account that asked (owner = {profile, key}, captured before any
+// await). Stops if another profile or account became active before the write.
+async function changeAddons(owner, edit, done) {
+  const {key, profile} = owner;
+  if (!isWatcherKey(key) || !sameAccount(owner)) return;
   try {
-    const next = edit(await $.addons(key));
+    const current = await $.addons(key);
+    if (!sameAccount(owner)) return;
+    const next = edit(current);
     await $.setAddons(key, next);
-    if (key !== te() || profile !== c.activeId) return;
-    c.addons = De(next); w.set(`cache.${profile}.addons`, next);
+    w.set(`cache.${profile}.addons`, next);
+    if (!sameAccount(owner)) return;
+    c.addons = De(next);
     done?.();
   } catch (err) {
-    K("Couldn't update addons: " + err.message);
-    done?.();
+    if (sameAccount(owner)) { K("Couldn't update addons: " + err.message); done?.(); }
   }
 }
 // Presentation and playback choices stay with the selected profile on this browser.
