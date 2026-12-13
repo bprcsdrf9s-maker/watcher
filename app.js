@@ -1247,6 +1247,7 @@ async function se() {
       let [n, s] = await Promise.all([$.addons(e), $.library(e)]);
       if (c.activeId !== t || e !== te()) return;
       s = Mr(s), c.addons = De(n), Fe(s), w.set(`cache.${t}.addons`, n), w.set(`cache.${t}.library`, s), c.error = null, c.loadedOnce = !0;
+      mergeLikes();
     } catch (n) {
       if (c.activeId !== t || e !== te()) return;
       if (n instanceof j && n.sessionExpired) {
@@ -1515,16 +1516,13 @@ function Vt(e) {
   }, a("a", {
     href: "#/",
     class: e === "" ? "on" : null
-  }, "Home"), a("a", {
-    href: "#/discover",
-    class: e === "discover" ? "on" : null
-  }, "Discover"), a("a",{class:"phone-only",href:"#/search"},"Search"),a("a", {
+  }, "Home"), a("a",{class:"phone-only",href:"#/search"},"Search"),a("a", {
     href: "#/list",
     class: e === "list" ? "on" : null
   }, "My List"), a("a", {
     href: "#/settings",
-    class: e === "settings" ? "on phone-only" : "phone-only"
-  }, "My Watcher")), a("div", {
+    class: e === "settings" ? "on" : null
+  }, "Profile")), a("div", {
     class: "spacer"
   }), a("label", {
     class: "search-box"
@@ -2038,11 +2036,9 @@ async function Qt(e, t, n, s, r) {
   }, a("button", {
     class: "btn white",
     onclick: h
-  }, F("play"), y), f ? a("button",{class:"btn",onclick:()=>ue(o,p(),true,true)},"Start Over") : null,
-  a("button", {
-    class: "btn",
-    onclick: () => me(o, p())
-  }, F("list"), "Choose stream"), k), titleActions(o), f && m?.duration ? a("p", {
+  }, F("play"), y), k, a("details", {class: "more-options inline"}, a("summary", {class: "btn", "aria-label": "More playback options"}, "\u22ef"),
+    f ? a("button",{class:"btn small",onclick:()=>ue(o,p(),true,true)},"Start Over") : null,
+    a("button", {class: "btn small", onclick: () => me(o, p())}, "Choose Stream"))), titleActions(o), f && m?.duration ? a("p", {
     class: "resume-note"
   }, a("span", {
     class: "bar"
@@ -2853,13 +2849,14 @@ ${e}
     onclick: () => navigator.clipboard.writeText(e).then(() => K("Link copied"))
   }, "Copy link")), r;
 }
+// Profile: who's watching, a few playback choices, addons, and everything else under Advanced.
 function sn(e) {
   let t = N(),
     n = a("div", {
       class: "page"
-    }, a("h1", {}, "My Watcher"),quickLinks());
+    }, a("h1", {}, "Profile"));
   e.append(n);
-  let     i = (o, l, d, u) => {
+  let i = (o, l, d, u) => {
       let p = a("input", {
         type: "checkbox",
         class: "switch",
@@ -2870,60 +2867,45 @@ function sn(e) {
         class: "toggle"
       }, a("span", {}, o, l ? a("small", {}, l) : null), p);
     };
+  const row = {style: {display: "flex", gap: "10px", flexWrap: "wrap"}};
   n.append(a("div", {
     class: "settings"
-  }, a("section", {}, a("h2", {}, "Profile"), a("p", {}, (t.service === "watcher" ? "Watcher account" : "Signed in to Stremio") + (t.email ? ` \u00b7 ${t.email}` : "")), a("div", {
-    style: {
-      display: "flex",
-      gap: "10px",
-      flexWrap: "wrap"
-    }
-  }, a("button", {
-    class: "btn small",
-    onclick: () => {
-      c.choosing = !0, c.managing = !0, M();
-    }
-  }, "Edit profiles"), a("button", {
-    class: "btn small",
-    onclick: () => {
-      confirm(`Sign ${t.name} out and remove the profile from this browser?`) && (Ge(t.id), location.hash = "#/", M());
-    }
-  }, "Sign out"), t.service === "watcher" ? a("button", {
-    class: "btn small",
-    onclick: async ev => {
-      if (!confirm("Permanently delete this Watcher account? Its My List, Continue Watching, progress and addons are removed on every device. This can't be undone.")) return;
-      ev.target.disabled = !0;
-      try { await $.deleteAccount(t.authKey); Ge(t.id); location.hash = "#/"; M(); }
-      catch (err) { ev.target.disabled = !1; K("Couldn't delete the account: " + err.message); }
-    }
-  }, "Delete account") : null)), addonSection(t), a("section", {}, a("h2", {}, "Recommendations"), a("p", {}, "Built from what each profile watches, using Stremio's catalogs and TMDB. To stop seeing a recommended title, press the × on its poster (Not Interested)."), a("img", {
-    src: "tmdb-logo.svg",
-    alt: "TMDB",
-    style: {
-      height: "14px",
-      margin: "4px 0 10px"
-    }
-  }), a("p", {
-    style: {
-      margin: 0,
-      fontSize: "13px"
-    }
-  }, "This product uses the TMDB API but is not endorsed or certified by TMDB.")), a("section", {}, a("h2", {}, "Watching"),
-  choice("Opening a movie","mode",[["instant","Instant Play"],["details","Show Details First"],["manual","Choose Stream Manually"]]),
-  choice("Preferred quality","quality",[["auto","Auto"],["2160","4K"],["1080","1080p"],["720","720p"]]),
-  i("Resume where I left off","",()=>pref("resume",true),v=>setPref("resume",v)),
-  i("Autoplay next episode","Paused in manual mode.",()=>pref("next",true),v=>setPref("next",v)),
-  i("Try another stream on failure","Up to two alternatives on Instant Play.",()=>pref("recover",true),v=>setPref("recover",v)),
-  i("Remember last profile","On this browser",()=>w.get("rememberProfile",false),v=>w.set("rememberProfile",v)),
-  a("h2",{},"Advanced"), i("Sync progress with Stremio", "Continue Watching and watched marks update on all your devices.", () => T.syncProgress, o => {
-    T.syncProgress = o;
-  }), i("Only show streams that play now", "Hides debrid results that still need downloading and links that failed in the last week.", () => T.onlyWorking, o => {
-    T.onlyWorking = o;
-  }), a("p", {
-    style: {
-      margin: "14px 0 0"
-    }
-  }, "Keyboard: Space to pause, \u2190 \u2192 to skip 10 seconds, F for full screen, C for subtitles, Esc to leave."))));
+  }, a("section", {class: "profile-card"}, ge(t.avatar, 64), a("div", {},
+      a("h2", {}, t.name),
+      a("p", {}, (t.service === "watcher" ? "Watcher account" : "Stremio account") + (t.email ? ` \u00b7 ${t.email}` : "")),
+      a("div", row, a("button", {
+        class: "btn small",
+        onclick: () => { c.choosing = !0, c.managing = !1, M(); }
+      }, "Switch profile"), a("button", {
+        class: "btn small",
+        onclick: () => {
+          confirm(`Sign ${t.name} out and remove the profile from this browser?`) && (Ge(t.id), location.hash = "#/", M());
+        }
+      }, "Sign out")))),
+  a("section", {}, a("h2", {}, "Playback"),
+    choice("Video quality","quality",[["auto","Auto"],["2160","4K"],["1080","1080p"],["720","720p"]]),
+    i("Autoplay next episode","",()=>pref("next",true),v=>setPref("next",v))),
+  addonSection(t),
+  a("details", {class: "advanced"}, a("summary", {}, "Advanced"), a("section", {},
+    choice("Opening a movie","mode",[["instant","Instant Play"],["details","Show Details First"],["manual","Choose Stream Manually"]]),
+    i("Resume where I left off","",()=>pref("resume",true),v=>setPref("resume",v)),
+    i("Try another stream on failure","Up to two alternatives on Instant Play.",()=>pref("recover",true),v=>setPref("recover",v)),
+    i("Remember last profile","On this browser",()=>w.get("rememberProfile",false),v=>w.set("rememberProfile",v)),
+    i("Sync progress", "Continue Watching and watched marks update on all your devices.", () => T.syncProgress, o => { T.syncProgress = o; }),
+    i("Only show streams that play now", "Hides debrid results that still need downloading and links that failed in the last week.", () => T.onlyWorking, o => { T.onlyWorking = o; }),
+    a("p", {}, a("a", {href: "#/discover"}, "Browse all catalogs"), " \u00b7 ", a("a", {href: "#/shelf/history"}, "Watch history")),
+    a("p", {style: {margin: "14px 0 0"}}, "Keyboard: Space to pause, \u2190 \u2192 to skip 10 seconds, F for full screen, C for subtitles, Esc to leave."),
+    t.service === "watcher" ? a("button", {
+      class: "btn small",
+      onclick: async ev => {
+        if (!confirm("Permanently delete this Watcher account? Its My List, Continue Watching, progress and addons are removed on every device. This can't be undone.")) return;
+        ev.target.disabled = !0;
+        try { await $.deleteAccount(t.authKey); Ge(t.id); location.hash = "#/"; M(); }
+        catch (err) { ev.target.disabled = !1; K("Couldn't delete the account: " + err.message); }
+      }
+    }, "Delete Watcher account") : null)),
+  a("section", {class: "about"}, a("img", {src: "tmdb-logo.svg", alt: "TMDB", style: {height: "14px", margin: "0 0 8px"}}),
+    a("p", {style: {margin: 0, fontSize: "13px"}}, "Recommendations use TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB. To stop seeing a recommended title, press the \u00d7 on its poster."))));
 }
 function an() {
   let e = a("div", {
@@ -3276,14 +3258,6 @@ function spotlight(host,items,active){
   const box=a("div",{class:"spotlight"});
   function render(){
     const hero=Kt(items[current]);
-    if(items.length>1){
-      const change=dir=>{current=(current+items.length+dir)%items.length;render()};
-      const control=(name,fn,glyph)=>a("button",{class:"slide-btn","aria-label":name,onclick:fn},glyph);
-      hero.append(a("div",{class:"slide-controls"},
-        control("Previous featured title",()=>change(-1),"‹"),
-        control(paused?"Rotate featured titles":"Pause featured titles",()=>{paused=!paused;render()},paused?"▶":"Ⅱ"),
-        control("Next featured title",()=>change(1),"›")));
-    }
     box.replaceChildren(hero);
   }
   host.replaceChildren(box);render();
@@ -3297,9 +3271,9 @@ function spotlight(host,items,active){
 }
 function quickLinks(){
   return a("nav",{class:"shortcuts","aria-label":"Browse collections"},
-    [["My List","list"],["Movies","discover?type=movie"],["TV Shows","discover?type=series"],
-     ["New Releases","shelf/new"],["Top 10","shelf/top"],["Family","shelf/family"],["Anime","shelf/anime"],
-     ["Favorites","shelf/likes"],["Watch History","shelf/history"]].map(([title,path])=>a("a",{href:"#/"+path},title)));
+    [["Movies","discover?type=movie"],["TV Shows","discover?type=series"],
+     ["New Releases","shelf/new"],["Top 10","shelf/top"],["Family","shelf/family"],["Anime","shelf/anime"]]
+     .map(([title,path])=>a("a",{href:"#/"+path},title)));
 }
 async function loadCharts(){
   const day=new Date().toISOString().slice(0,10);
@@ -3319,7 +3293,15 @@ async function loadCharts(){
   const dismissed=new Set(Nl().map(x=>x.split("|")[0]));
   return rows.map(r=>({...r,items:r.items.filter(v=>!dismissed.has(v.id))})).filter(r=>r.items.length);
 }
+// Favorites were folded into My List. likes() still reads what an older version saved on this
+// browser so mergeLikes() can move it; likeButton stays only for older test hooks.
 function likes(){return w.get("liked."+c.activeId,[])}
+function mergeLikes(){
+  const profile=c.activeId,saved=likes();
+  if(!saved.length||!te())return;
+  w.set("liked."+profile,null);
+  for(const item of [...saved].reverse())if(!c.byId.get(item.id)?.isInLibrary)Nt(item);
+}
 function likeButton(item){
   const btn=a("button",{class:"btn small",onclick:()=>{
     const all=likes(),remaining=all.filter(x=>x.id!==item.id);
@@ -3341,7 +3323,7 @@ async function collectionPage(host,key,active){
     const rows=await loadCharts();
     if(!active())return;
     if(rows.length){content.replaceChildren(...rows.map(r=>O(r.title,r.items.map(v=>a("div",{class:"ranked"},a("span",{class:"rank"},String(v.rank)),E(v))))));return}
-  }else if(key==="likes")items=likes();
+  }else if(key==="likes"){location.hash="#/list";return}
   else if(key==="history")items=c.library.filter(x=>x.isWatched||x.timeOffset>1000).sort((x,y)=>y.sortDate-x.sortDate).map(Z);
   else items=(await Promise.all(["movie","series"].map(type=>Ae(type,key==="new"?"year":"top",key==="new"?undefined:title)))).flat();
   if(active())content.replaceChildren(items.length?a("div",{class:"grid"},items.map(v=>E(v))):a("p",{class:"empty"},key==="likes"?"Select the heart on a title to save it here.":"No titles available right now."));
@@ -3354,13 +3336,16 @@ function cardMenu(item,wrap,dismiss,label,continuing){
   const route=param=>{location.hash=fe(item,param)};
   dialog.append(a("h2",{},item.name),action(continuing?"Resume":item.type==="series"?"View Episodes":"Play Now",
     ()=>item.type==="movie"?ue(item,null):route(continuing?"auto":null)),
-    action("More Info",()=>route(null)),listButton(item),likeButton(item));
+    action("More Info",()=>route(null)),listButton(item));
+  // Less common choices stay one tap away.
+  const extra=[];
   if(continuing&&entry){
-    dialog.append(action("Start Over",()=>item.type==="movie"?ue(item,null,true,true):route("restart")),
+    extra.push(action("Start Over",()=>item.type==="movie"?ue(item,null,true,true):route("restart")),
       action("Mark as Watched",()=>markWatched(entry)));
   }
-  dialog.append(action("Choose Stream",()=>item.type==="movie"?me(item,null):route("streams")));
-  if(dismiss)dialog.append(action(label||"Remove from Continue Watching",()=>dismiss({target:wrap,preventDefault(){}})));
+  extra.push(action("Choose Stream",()=>item.type==="movie"?me(item,null):route("streams")));
+  if(dismiss)extra.push(action(label||"Remove from Continue Watching",()=>dismiss({target:wrap,preventDefault(){}})));
+  dialog.append(a("details",{class:"more-options"},a("summary",{class:"btn"},"More options"),...extra));
   dialog.append(action("Close",()=>{}));
   dialog.addEventListener("close",()=>dialog.remove());
   document.body.append(dialog);dialog.showModal();
@@ -3378,16 +3363,7 @@ function markWatched(entry){
   },null,()=>K("Couldn’t mark as watched. Refresh and try again."),entry.id);
 }
 function titleActions(item){
-  const url=location.origin+location.pathname+fe(item);
-  const share=async()=>{
-    try{
-      if(navigator.share)await navigator.share({title:item.name,url});
-      else{await navigator.clipboard.writeText(url);K("Title link copied")}
-    }catch(err){if(err.name!=="AbortError")K("Copy this page’s address to share it.")}
-  };
-  return a("div",{class:"title-tools"},likeButton(item),
-    a("button",{class:"btn small",onclick:()=>{Nx(item);K("Hidden from recommendations")}},"Not Interested"),
-    a("button",{class:"btn small",onclick:share},"Share"),
+  return a("div",{class:"title-tools"},
     item.trailer?a("a",{class:"btn small",target:"_blank",rel:"noopener noreferrer",href:"https://www.youtube.com/watch?v="+item.trailer},"Watch Trailer"):null,
     item.cast?.length?a("p",{class:"cast-line"},"Cast · "+item.cast.slice(0,6).join(", ")):null);
 }
