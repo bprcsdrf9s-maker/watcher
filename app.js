@@ -416,6 +416,7 @@ function Z(e) {
     name: e.name,
     poster: e.poster,
     posterShape: e.posterShape,
+    defaultVideoId: e.type === "movie" ? e.videoId || undefined : undefined,
     videos: []
   };
 }
@@ -1191,19 +1192,28 @@ function ye() {
   let e = N();
   e?.authKey && (c.addons = De(w.get(`cache.${e.id}.addons`, [])), Fe(w.get(`cache.${e.id}.library`, [])));
 }
+// A profile can be reused after a session expires. Check its session before
+// using a network response, including when the profile is in the background.
+function ownsSession(profile,key) {
+  return !!key && c.profiles.some(p=>p.id===profile && p.authKey===key);
+}
+function refreshView() {
+  if (te() && (lookupCancel || L.current || document.querySelector(".drawer,.title-menu"))) return;
+  M();
+}
 async function se() {
   let e = te();
   if (!e) return;
-  if (c.refreshing) return c.refreshingFor === c.activeId ? c.refreshing : c.refreshing.then(() => se());
+  if (c.refreshing) return c.refreshingFor === c.activeId && c.refreshingKey === e ? c.refreshing : c.refreshing.then(() => se());
   let t = c.activeId;
-  c.refreshingFor = t;
+  c.refreshingFor = t; c.refreshingKey = e;
   return c.lastRefresh = Date.now(), c.refreshing = (async () => {
     try {
       let [n, s] = await Promise.all([$.addons(e), $.library(e)]);
-      if (c.activeId !== t) return;
+      if (c.activeId !== t || e !== te()) return;
       s = Mr(s), c.addons = De(n), Fe(s), w.set(`cache.${t}.addons`, n), w.set(`cache.${t}.library`, s), c.error = null, c.loadedOnce = !0;
     } catch (n) {
-      if (c.activeId !== t) return;
+      if (c.activeId !== t || e !== te()) return;
       if (n instanceof j && n.sessionExpired) {
         let s = N();
         s && (s.authKey = null, ne()), c.error = "Your Stremio session ended. Sign in again.";
@@ -1214,7 +1224,7 @@ async function se() {
   })(), c.refreshing;
 }
 function It(e) {
-  e.id !== c.activeId && (c.activeId = e.id, ne(), ye()), c.choosing = !1, c.managing = !1, location.hash = "#/", M(), se().then(M);
+  e.id !== c.activeId && (c.activeId = e.id, ne(), ye()), c.choosing = !1, c.managing = !1, location.hash = "#/", M(), se().then(refreshView);
 }
 function Xc(id) {
   w.set("liked."+id,null); w.set("cinema."+id,null);
@@ -1250,7 +1260,7 @@ async function ft(e, k) {
     ne();
     return;
   }
-  ne(), c.choosing = !1, ye(), location.hash = "#/", M(), await se(), M();
+  ne(), c.choosing = !1, ye(), location.hash = "#/", M(), await se(), refreshView();
 }
 function Ge(e) {
   Xc(e);
@@ -1266,8 +1276,8 @@ function Ye(e, a, f, id) {
     n = a ? a.id : c.activeId;
   if (!t) return;
   id && (Pd[id] = (Pd[id] || 0) + 1);
-  let q = (Qs[t] || Promise.resolve()).then(() => e(t, n)).catch(() => {
-    f && f();
+  let q = (Qs[t] || Promise.resolve()).then(() => ownsSession(n,t) && e(t, n)).catch(() => {
+    if (ownsSession(n,t)) f?.();
   }).finally(() => {
     id && --Pd[id] <= 0 && delete Pd[id];
   });
@@ -1281,7 +1291,9 @@ function pe(e, t) {
   s >= 0 ? c.library[s] = n : c.library.push(n), c.byId.set(n.id, n), w.set(`cache.${c.activeId}.library`, c.library.map(r => r.raw));
 }
 async function Je(e, t, p) {
-  return (await $.library(e, [t.id]))[0] || (p === void 0 || p === c.activeId ? c.byId.get(t.id)?.raw : null) || _e(t);
+  const rows = await $.library(e,[t.id]);
+  if (p !== undefined && !ownsSession(p,e)) throw new j("Session changed",1);
+  return rows[0] || (p === void 0 || p === c.activeId ? c.byId.get(t.id)?.raw : null) || _e(t);
 }
 var Ze = e => ({
   id: e.id,
@@ -1296,7 +1308,9 @@ function Nt(e) {
     n = !c.byId.get(t.id)?.isInLibrary;
   return pe(A.setInLibrary(pv || _e(t), n)), Ye(async (s, r) => {
     let i = A.setInLibrary(await Je(s, t, r), n);
-    await $.putLibrary(s, [i]), Cf.add(i._id + "|" + i._mtime), pe(i, r);
+    await $.putLibrary(s,[i]);
+    if (!ownsSession(r,s)) return;
+    Cf.add(i._id+"|"+i._mtime); pe(i,r);
   }, null, () => {
     pe(pv || _e(t), pid), c.activeId === pid && K("Couldn't update My List. Check your connection and try again.");
   }, t.id), n;
@@ -1304,31 +1318,48 @@ function Nt(e) {
 function _t(e) {
   let pid = c.activeId;
   pe(A.dismiss(e.raw)), Ye(async (t, n) => {
-    let s = A.dismiss(await Je(t, Ze(Z(e)), n));
-    await $.putLibrary(t, [s]), Cf.add(s._id + "|" + s._mtime), pe(s, n);
+    const latest = await Je(t,Ze(Z(e)),n);
+    if ((latest.state?.video_id || e.id) !== (e.videoId || e.id)) {
+      pe(latest,n);
+      if (c.activeId === n) { refreshView(); K("The episode changed. Your newer progress was kept."); }
+      return;
+    }
+    const s = A.dismiss(latest);
+    await $.putLibrary(t,[s]);
+    if (!ownsSession(n,t)) return;
+    Cf.add(s._id+"|"+s._mtime); pe(s,n);
   }, null, () => {
     pe(e.raw, pid), c.activeId === pid && K("Couldn't remove that from Continue Watching. Try again.");
   }, e.id);
 }
 function zt(e, t, a) {
   T.syncProgress && Ye(async (n, s) => {
-    let u = w.get("unsynced2", {}),
-      uk = Rk(t.videoId, s),
-      z0 = null,
-      ok = () => {
-        u[uk] && (delete u[uk], w.set("unsynced2", u));
-      };
+    const uk = Rk(t.videoId,s);
+    let z0 = null;
+    function setPending(pending) {
+      // Another profile may have saved while this one waited for the network.
+      const latest = w.get("unsynced2",{});
+      if (pending) latest[uk]=1; else delete latest[uk];
+      w.set("unsynced2",latest);
+    }
     for (let i = 0;; i++) try {
       let q0 = await Je(n, e, s);
       if (z0 && (Date.parse(q0._mtime) || 0) >= Date.parse(z0)) {
-        pe(q0, s), ok();
+        pe(q0, s); setPending(false);
         return;
       }
       let r = A.apply(q0, t);
-      z0 = r._mtime, await $.putLibrary(n, [r]), Cf.add(r._id + "|" + r._mtime), pe(r, s), ok();
+      z0 = r._mtime;
+      await $.putLibrary(n,[r]);
+      if (!ownsSession(s,n)) return;
+      Cf.add(r._id+"|"+r._mtime); pe(r,s); setPending(false);
       return;
     } catch (o) {
-      if (i >= 3 || o instanceof j && o.sessionExpired) throw t.closing && (u[uk] = 1, w.set("unsynced2", u)), o;
+      if (!ownsSession(s,n)) return;
+      if (i >= 3 || o instanceof j && o.sessionExpired) {
+        if (t.closing) setPending(true);
+        throw o;
+      }
       await new Promise(d => setTimeout(d, 0)), await new Promise(d => setTimeout(d, 5e3 * (i + 1) ** 2));
     }
   }, a, null, e.id);
@@ -1592,7 +1623,7 @@ function Ft(e, t) {
   if (Date.now() - c.lastRefresh > 3e4) {
     let h = gt();
     se().then(() => {
-      t() && he().parts.length === 0 && gt() !== h && M();
+      t() && he().parts.length === 0 && gt() !== h && refreshView();
     });
   }
   let n = a("div", {}, a("div", {
@@ -2070,6 +2101,9 @@ async function Tt(e, t, n) {
 // Drop superseded responses even if the provider ignores cancellation.
 async function ue(e, t, fromStart=false, restart=false) {
   cancelLookup();
+  const saved = c.byId.get(e.id);
+  if (!t && e.type === "movie" && !e.defaultVideoId && saved?.isInContinueWatching && saved.videoId)
+    e = {...e, defaultVideoId:saved.videoId};
   if(pref("mode","instant")==="manual")return me(e,t,null,restart);
   const id=t?.id||le(e), account=c.activeId, key=te(), page=yt;
   const groups=[], token=++lookupId;
@@ -2103,6 +2137,7 @@ async function ue(e, t, fromStart=false, restart=false) {
 }
 function me(e, t, n, restart=false) {
   cancelLookup();
+  $e();
   q();
   let s = t ? t.id : le(e),
     r = a("div", {
@@ -2234,8 +2269,10 @@ var L = {
     candidates: s = [],
     attempt = null, offset, fromStart: fs
   }) {
+    $e();
     this.current && this.close({
       silent: !0,
+      switchingSource: this.current.videoId === (t?.id || le(e)) && this.current.meta.id === e.id,
       keepHistory: !0
     });
     let r = t ? t.id : le(e),
@@ -2400,16 +2437,18 @@ var L = {
   },
   close({
     silent: e = !1,
+    switchingSource = false,
     keepHistory: t = !1,
     after: n = null
   } = {}) {
     let s = this.current;
     if (!s) return;
-    s.closing = !0, this.sync(!0);
+    s.closing = !0;
+    if (!switchingSource || s.watchedMs > 0) this.sync(!switchingSource);
     let r = s.v.currentTime,
       i = s.v.duration || 0,
       o = i > 0 && r > i * A.credits;
-    if (s.started && ze.set(s.videoId, o || r < 5 ? null : r, s.acct ? s.acct.id : void 0), !e && s.isMovie && (s.wantsPost || vt(r, i))) {
+    if (!switchingSource && s.started && ownsSession(s.acct?.id,s.acct?.key) && ze.set(s.videoId, o || r < 5 ? null : r, s.acct ? s.acct.id : void 0), !e && s.isMovie && (s.wantsPost || vt(r, i))) {
       let l = n;
       n = () => {
         l?.(), nn(s.meta, s.similar);
@@ -2478,6 +2517,7 @@ var L = {
     return !t || t.subsLoading ? t?.subsLoading : (t.subsLoading = (async () => {
       let n = await U.subtitles(c.addons, t.meta.type, t.videoId, t.stream.filename, t.stream.videoSize),
         s = {};
+      if (this.current !== t || t.closing) return;
       if (t.subs = n.filter(r => (s[r.lang] = (s[r.lang] || 0) + 1, s[r.lang] <= 3)), e && T.subLang) {
         let r = t.subs.find(i => i.lang === T.subLang);
         r && this.useSub(r, !1);
@@ -2490,6 +2530,7 @@ var L = {
       for (let s of n.v.textTracks) s.mode = "disabled";
       if (n.v.querySelectorAll("track").forEach(s => s.remove()), n.activeSub = e?.id || null, t && (T.subLang = e ? e.lang : ""), !!e) try {
         let s = await ut(e.url);
+        if (this.current !== n || n.activeSub !== e.id || n.closing) { URL.revokeObjectURL(s); return; }
         n.tracks.push(s);
         let r = a("track", {
           kind: "subtitles",
@@ -3141,7 +3182,7 @@ function markWatched(entry){
     await $.putLibrary(key,[item]);
     if(profile!==c.activeId||key!==te())return;
     Cf.add(item._id+"|"+item._mtime); pe(item,profile);
-    ze.set(entry.videoId||entry.id,null,profile); M(); K("Marked as watched");
+    ze.set(entry.videoId||entry.id,null,profile); refreshView(); K("Marked as watched");
   },null,()=>K("Couldn’t mark as watched. Refresh and try again."),entry.id);
 }
 function titleActions(item){
