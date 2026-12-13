@@ -549,6 +549,15 @@ var Me = e => (e.description || e.title || "").trim(),
     edge: /Edg\//.test(ke),
     ios,
     android: /Android/.test(ke),
+    // HEVC only plays in browsers with hardware support for it, and never from an MKV file.
+    hevc: (() => {
+      try {
+        const v = document.createElement("video");
+        return !!(v.canPlayType('video/mp4; codecs="hvc1.1.6.L93.B0"') || v.canPlayType('video/mp4; codecs="hev1.1.6.L93.B0"'));
+      } catch {
+        return !1;
+      }
+    })(),
     mac: /Mac/.test(navigator.platform || ke) && !ios
   };
 function He(e) {
@@ -600,6 +609,8 @@ function rt(e) {
     n = (...d) => d.some(u => t.includes(u)),
     s = d => new RegExp(`(^|[^a-z0-9])(${d})([^a-z0-9]|$)`).test(t),
     r = at(e);
+  // Browsers play the sound of video they can't decode over a black picture.
+  if (s("hevc|h265|h\\.265|x265") && (r === "mkv" || !J.hevc) || s("hi10p|hi10")) return !1;
   if (["avi", "wmv", "flv", "rm", "rmvb", "iso", "vob", "ts", "m2ts"].includes(r) || J.safari && r === "mkv" || n("truehd", "true-hd") || s("dts") || n("dts-hd", "dts:x", "dtsx") || (n("ddp", "dd+", "eac3", "e-ac-3", "ac3", "atmos", "dd5", "dd 5") || s("dd")) && !(J.safari || J.edge)) return !1;
   let o = n("dolby vision", "dovi") || s("dv"),
     l = /hdr(?!-?r?ip)/.test(t);
@@ -2370,7 +2381,7 @@ var L = {
       const left=Math.ceil(t.duration-n);
       e.nextBtn.textContent=allowNext() && left<=5 ? "Next episode in "+left+"s" : "Next · "+H(e.next);
     }
-    s && e.lastPos != null && n > e.lastPos && n - e.lastPos < 3 && (e.watchedMs += (n - e.lastPos) * 1e3), e.lastPos = n, e.nextBtn && (e.nextBtn.hidden = !(t.duration && t.duration - n < 60)), e.moreBtn && (e.moreBtn.hidden = !vt(n, t.duration)), Date.now() - e.lastSync > 6e4 && this.sync(!1), !e.audioChecked && s && n - (e.firstPos ??= n) > 6 && (e.audioChecked = !0, ("webkitAudioDecodedByteCount" in t && t.webkitAudioDecodedByteCount === 0 || t.mozHasAudio === !1) && this.failed("No sound in this browser", "This file's audio (usually Dolby or DTS) can't play in a browser. Try another stream, or open it in a player app.", !0));
+    s && e.lastPos != null && n > e.lastPos && n - e.lastPos < 3 && (e.watchedMs += (n - e.lastPos) * 1e3), e.lastPos = n, e.nextBtn && (e.nextBtn.hidden = !(t.duration && t.duration - n < 60)), e.moreBtn && (e.moreBtn.hidden = !vt(n, t.duration)), Date.now() - e.lastSync > 6e4 && this.sync(!1), !e.videoChecked && s && n - (e.firstPos ??= n) > 5 && (e.videoChecked = !0, (t.videoWidth === 0 || t.getVideoPlaybackQuality?.().totalVideoFrames === 0 || "webkitDecodedFrameCount" in t && t.webkitDecodedFrameCount === 0) && (e.audioChecked = !0, this.failed("No picture in this browser", "This file's video format can't play in a browser. Try another stream, or open it in a player app."))), !e.audioChecked && s && n - (e.firstPos ??= n) > 6 && (e.audioChecked = !0, ("webkitAudioDecodedByteCount" in t && t.webkitAudioDecodedByteCount === 0 || t.mozHasAudio === !1) && this.failed("No sound in this browser", "This file's audio (usually Dolby or DTS) can't play in a browser. Try another stream, or open it in a player app.", !0));
   },
   sync(e) {
     let t = this.current;
