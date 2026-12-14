@@ -2003,10 +2003,12 @@ function Lt(e, t, n, s, r) {
   p();
 }
 function Xt(e, t) {
-  let r = [...new Set(Ke().map(o => o.type))],
+  // My List is filtered and sorted once per visit, not once per use.
+  let all = Ke(),
+    r = [...new Set(all.map(o => o.type))],
     // A type whose last title was removed falls back to All, so the remaining titles show.
     n = r.includes(t.get("type")) ? t.get("type") : "",
-    s = Ke().filter(o => !n || o.type === n),
+    s = n ? all.filter(o => o.type === n) : all,
     i = a("div", {
       class: "page"
     }, a("h1", {}, "My List"));
