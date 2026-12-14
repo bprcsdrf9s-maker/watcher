@@ -379,11 +379,21 @@ function ie(e) {
   let t = e.id.split(":")[0];
   return t.startsWith("tt") ? `https://images.metahub.space/background/medium/${t}/img` : null;
 }
+// Episode groups, the same rule as the apps: numbered seasons in order, then episodes the addon gave no
+// season ("Episodes", or "More Episodes" next to numbered seasons), then Specials (an explicit season 0).
+// The menu, the group the page opens on and the list all use it, so every episode shows exactly once.
+const NO_SEASON = -1,
+  seasonGroup = v => v.season ?? NO_SEASON,
+  groupRank = v => v.season == null ? 1 : v.season === 0 ? 2 : 0;
+function seasonName(group, groups) {
+  return group === 0 ? "Specials" : group === NO_SEASON ? (groups.some(g => g > 0) ? "More Episodes" : "Episodes") : `Season ${group}`;
+}
 function Ue(e) {
   return [...e.videos].sort((t, n) => {
+    let ra = groupRank(t), rb = groupRank(n);
+    if (ra !== rb) return ra - rb;
     let s = t.season ?? 0,
       r = n.season ?? 0;
-    if (s === 0 != (r === 0)) return s === 0 ? 1 : -1;
     if (s !== r) return s - r;
     let i = t.episode ?? 0,
       o = n.episode ?? 0;
@@ -391,22 +401,25 @@ function Ue(e) {
   });
 }
 function tt(e) {
-  return e.videos.length > 1 || e.videos.length === 1 && e.videos[0].season != null;
+  // A series with a single episode lists it even when the addon left out its season.
+  return e.videos.length > 1 || e.videos.length === 1 && (e.videos[0].season != null || e.type === "series");
 }
 function Oe(e) {
-  let t = new Set(e.videos.map(s => s.season).filter(s => s != null)),
+  let t = new Set(e.videos.map(seasonGroup)),
     n = [...t].filter(s => s > 0).sort((s, r) => s - r);
-  return t.has(0) ? [...n, 0] : n;
+  return [...n, ...(t.has(NO_SEASON) ? [NO_SEASON] : []), ...(t.has(0) ? [0] : [])];
 }
 function nt(e, t) {
   let n = Ue(e),
     s = n.findIndex(i => i.id === t);
   if (s < 0 || s + 1 >= n.length) return null;
   let r = n[s + 1];
-  return (n[s].season ?? 0) > 0 && (r.season ?? 0) === 0 ? null : r;
+  // Next Episode stays in its group (season to season is fine), never into extras or specials.
+  let from = seasonGroup(n[s]), to = seasonGroup(r);
+  return from === to || from > 0 && to > 0 ? r : null;
 }
 function H(e) {
-  return e.season != null && e.episode != null ? e.season === 0 ? `Special ${e.episode}` : `S${e.season} E${e.episode}` : e.episode != null ? `Episode ${e.episode}` : e.title;
+  return e.season != null && e.episode != null ? e.season === 0 ? `Special ${e.episode}` : `S${e.season} E${e.episode}` : e.episode != null ? `Episode ${e.episode}` : e.title || "Episode";
 }
 var le = e => e.defaultVideoId || e.id;
 function Ne(e) {
@@ -479,13 +492,15 @@ var Pe = e => JSON.parse(JSON.stringify(e)),
   A = {
     watched: .7,
     credits: .9,
+    restart: 5,
     apply(e, {
       videoId: t,
       positionMs: n,
       durationMs: s,
       watchedMs: r,
       closing: i,
-      nextVideoId: o
+      nextVideoId: o,
+      resetToStart: rs = !1
     }) {
       let l = Pe(e),
         d = l.state || {},
@@ -496,7 +511,7 @@ var Pe = e => JSON.parse(JSON.stringify(e)),
         m = u(d.timesWatched),
         f = u(d.timeOffset),
         y = u(d.duration);
-      return d.lastWatched = ae(), d.video_id !== t && (d.video_id = t, p = 0, b = 0), p += u(r), g += u(r), n > 0 && (f = u(n), s > 0 && (y = u(s))), b === 0 && y > 0 && p > y * A.watched && (b = 1, m += 1), i && y > 0 && f > y * A.credits && (f = 0, o && (d.video_id = o, p = 0, b = 0, f = 1)), Object.assign(d, {
+      return d.lastWatched = ae(), d.video_id !== t && (d.video_id = t, p = 0, b = 0), p += u(r), g += u(r), rs ? (f = 0, s > 0 && (y = u(s))) : n > 0 && (f = u(n), s > 0 && (y = u(s))), b === 0 && y > 0 && p > y * A.watched && (b = 1, m += 1), i && y > 0 && f > y * A.credits && (f = 0, o && (d.video_id = o, p = 0, b = 0, f = 1)), Object.assign(d, {
         timeWatched: p,
         overallTimeWatched: g,
         flaggedWatched: b,
@@ -1415,17 +1430,17 @@ function zt(e, t, a) {
 function Ct(e, t, f = !0) {
   if (f && w.get("unsynced2", {})[Rk(t)]) {
     let s = ze.get(t);
-    return s && s > 5 ? s : null;
+    return s && s >= A.restart ? s : null;
   }
   if (f && !T.syncProgress) {
     let s = ze.get(t);
-    if (s && s > 5) return s;
+    if (s && s >= A.restart) return s;
   }
   let n = e ? c.byId.get(e) : null;
-  if (n && (n.videoId === t || !n.videoId && t === e) && n.timeOffset > 1e3 && (n.duration === 0 || n.progress < A.credits)) return n.resumeSeconds;
+  if (n && (n.videoId === t || !n.videoId && t === e) && n.timeOffset >= A.restart * 1e3 && (n.duration === 0 || n.progress < A.credits)) return n.resumeSeconds;
   if (!f || e && T.syncProgress) return null;
   let s = ze.get(t);
-  return s && s > 5 ? s : null;
+  return s && s >= A.restart ? s : null;
 }
 var gt = () => c.addons.map(e => e.transportUrl).join() + "|" + c.library.length + "|" + Math.max(0, ...c.library.map(e => e.mtime)) + "|" + !!c.error,
   jt = () => c.library.filter(e => e.isInContinueWatching).sort((e, t) => t.sortDate - e.sortDate),
@@ -1516,6 +1531,7 @@ function Vt(e) {
     }),
     r;
   s.addEventListener("input", () => {
+    if (he().parts[0] === "search") searchTyping(s.value.trim());
     clearTimeout(r), r = setTimeout(() => {
       let l = s.value.trim();
       he().parts[0] === "search" ? (history.replaceState(null, "", "#/search" + (l ? "?q=" + encodeURIComponent(l) : "")), Mt(l)) : l && (location.hash = "#/search?q=" + encodeURIComponent(l));
@@ -1820,7 +1836,7 @@ function Kt(e) {
     class: "btn white",
     href: fe(e, "auto"),
     onclick: event=>{if(e.type==="movie"){event.preventDefault();ue(e,null)}}
-  }, F("play"), c.byId.get(e.id)?.timeOffset>1000?"Resume":"Play"), listButton(e, true), a("a", {
+  }, F("play"), c.byId.get(e.id)?.timeOffset>=A.restart*1000?"Resume":"Play"), listButton(e, true), a("a", {
     class: "btn round",
     href: fe(e),
     "aria-label": "More info about " + e.name,
@@ -1833,6 +1849,7 @@ function Gt(e, t) {
   const field = a("input", {type: "search", placeholder: "Movies and shows", "aria-label": "Search", value: t.get("q") || ""});
   let timer;
   field.addEventListener("input", () => {
+    searchTyping(field.value.trim());
     clearTimeout(timer), timer = setTimeout(() => {
       const q = field.value.trim();
       history.replaceState(null, "", "#/search" + (q ? "?q=" + encodeURIComponent(q) : "")), Mt(q);
@@ -1842,9 +1859,19 @@ function Gt(e, t) {
   e.append(a("div", {class: "page search-page"}, a("h1", {}, "Search"), a("label", {class: "page-search"}, F("search"), field), V)),
     Mt(t.get("q") || "");
 }
+// The query the results area shows (or is loading). Typing something else hides the old results at once,
+// so nothing from an earlier search can be opened, and shows loading until the new answer arrives.
+var searchShown = null;
+function searchTyping(q) {
+  if (!V || !V.isConnected || q === searchShown) return;
+  if (!q) return void Mt("");
+  ++bt, searchShown = q;
+  V.replaceChildren(a("h1", {}, `Results for \u201C${q}\u201D`), D());
+}
 async function Mt(e) {
   let t = ++bt;
   if (!V) return;
+  searchShown = e;
   if (!e) {
     // Before typing: popular titles to browse.
     const popular = [...(c.home.rows || []).flatMap(r => r.items)];
@@ -1976,9 +2003,10 @@ function Lt(e, t, n, s, r) {
   p();
 }
 function Xt(e, t) {
-  let n = t.get("type") || "",
+  let r = [...new Set(Ke().map(o => o.type))],
+    // A type whose last title was removed falls back to All, so the remaining titles show.
+    n = r.includes(t.get("type")) ? t.get("type") : "",
     s = Ke().filter(o => !n || o.type === n),
-    r = [...new Set(Ke().map(o => o.type))],
     i = a("div", {
       class: "page"
     }, a("h1", {}, "My List"));
@@ -2002,7 +2030,7 @@ function Xt(e, t) {
       alignItems: "center",
       textDecoration: "none"
     }
-  }, oe(o)))))), !s.length) return i.append(a("div", {
+  }, oe(o)))))), t.get("type") && !n && history.replaceState(null, "", "#/list"), !s.length) return i.append(a("div", {
     class: "empty"
   }, a("h2", {}, "Your list is empty"), "Open a movie or show and choose Add to My List. It syncs across all your devices."));
   i.append(a("div", {
@@ -2119,7 +2147,7 @@ async function Qt(e, t, n, s, r) {
 }
 function en(e, t, n) {
   let s = Oe(e),
-    r = n?.season ?? s[0],
+    r = n && s.includes(seasonGroup(n)) ? seasonGroup(n) : s[0],
     i = a("div", {
       class: "episodes"
     }),
@@ -2132,10 +2160,10 @@ function en(e, t, n) {
     }, s.map(u => a("option", {
       value: u,
       selected: u === r ? !0 : null
-    }, u === 0 ? "Specials" : `Season ${u}`))),
+    }, seasonName(u, s)))),
     l = c.byId.get(e.id),
     d = () => {
-      i.replaceChildren(...t.filter(u => (u.season ?? 0) === r || r == null).map(u => {
+      i.replaceChildren(...t.filter(u => seasonGroup(u) === r).map(u => {
         let p = u.released && Date.parse(u.released) > Date.now(),
           g = l?.videoId === u.id,
           b = g && l.progress ? l.progress : 0;
@@ -2165,7 +2193,7 @@ function en(e, t, n) {
     class: "section"
   }, a("div", {
     class: "season-bar"
-  }, s.length > 1 ? a("label", {class: "season-pick"}, o, F("chevron")) : a("h2", {}, r === 0 ? "Specials" : `Season ${r ?? 1}`)), i);
+  }, s.length > 1 ? a("label", {class: "season-pick"}, o, F("chevron")) : a("h2", {}, seasonName(r, s))), i);
 }
 async function Tt(e, t, n) {
   let s = U.streamAddons(c.addons, e.type, t);
@@ -2549,9 +2577,13 @@ var L = {
     if (!t || !t.started) return;
     t.lastSync = Date.now();
     let n = t.v.currentTime,
-      s = t.v.duration || 0;
-    !isLive(t.meta) && (n > 0 || t.watchedMs > 0) && (zt(t.seed, {
+      s = t.v.duration || 0,
+      // Closing in the first few seconds clears the resume point in Stremio too, the same rule as the apps
+      // and as this browser's own copy (under 5 seconds is the start).
+      reset = !!e && n < A.restart;
+    !isLive(t.meta) && (n > 0 || t.watchedMs > 0 || reset) && (zt(t.seed, {
       videoId: t.videoId,
+      resetToStart: reset,
       positionMs: Math.round(n * 1e3),
       durationMs: Number.isFinite(s) ? Math.round(s * 1e3) : 0,
       watchedMs: Math.round(t.watchedMs),
@@ -2572,7 +2604,7 @@ var L = {
     let r = s.v.currentTime,
       i = s.v.duration || 0,
       o = i > 0 && r > i * A.credits;
-    if (!switchingSource && s.started && !isLive(s.meta) && ownsSession(s.acct?.id,s.acct?.key) && ze.set(s.videoId, o || r < 5 ? null : r, s.acct ? s.acct.id : void 0), !e && s.isMovie && (s.wantsPost || vt(r, i))) {
+    if (!switchingSource && s.started && !isLive(s.meta) && ownsSession(s.acct?.id,s.acct?.key) && ze.set(s.videoId, o || r < A.restart ? null : r, s.acct ? s.acct.id : void 0), !e && s.isMovie && (s.wantsPost || vt(r, i))) {
       let l = n;
       n = () => {
         l?.(), nn(s.meta, s.similar);
