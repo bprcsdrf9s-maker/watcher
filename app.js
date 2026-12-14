@@ -364,7 +364,10 @@ function Ie(e) {
     popularity: Number(e.popularity) || 0,
     videos: t,
     trailer: [...Ls(e.trailerStreams),...Ls(e.trailers)].map(x=>x?.ytId||x?.source).find(id=>typeof id==="string"&&/^[A-Za-z0-9_-]{11}$/.test(id)),
-    defaultVideoId: x(e.behaviorHints?.defaultVideoId)
+    defaultVideoId: x(e.behaviorHints?.defaultVideoId),
+    status: x(e.status),
+    liveFlag: typeof e.isLive === "boolean" ? e.isLive : typeof e.live === "boolean" ? e.live : null,
+    startTime: x(e.startTime) || x(e.scheduledAt) || x(e.start) || x(e.released)
   };
 }
 function z(e) {
@@ -1157,7 +1160,10 @@ var R = (e, t = "") => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColo
     cc: R('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 10.5a2 2 0 1 0 0 3M17 10.5a2 2 0 1 0 0 3"/>'),
     more: R('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
     list: R('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
-    next: R('<path d="m5 4 10 8-10 8z"/><path d="M19 5v14"/>')
+    next: R('<path d="m5 4 10 8-10 8z"/><path d="M19 5v14"/>'),
+    home: R('<path d="M3.5 10.5 12 3.5l8.5 7V20a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1z"/>'),
+    person: R('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
+    chevron: R('<path d="m6 9 6 6 6-6"/>')
   },
   ht;
 function K(e, t = 2600) {
@@ -1461,6 +1467,7 @@ function M() {
     parts: t,
     q: n
   } = he();
+  if (document.body?.dataset) document.body.dataset.page = t[0] || "home";
   Q.append(Vt(t[0] || ""));
   let s = a("main");
   Q.append(s);
@@ -1522,24 +1529,18 @@ function Vt(e) {
         l.stopPropagation(), qt();
       }
     }, ge(i?.avatar ?? 0, 34));
+  const tab = (href, on, icon, label, extra) => a("a", {href, class: [on ? "on" : null, extra].filter(Boolean).join(" ") || null,
+    "aria-current": on ? "page" : null}, a("span", {class: "tab-icon", html: B[icon]}), a("span", {class: "tab-label"}, label));
   return Re(t, [a("a", {
     class: "brand",
     href: "#/"
-  }, a("img", {
-    src: "icon.svg",
-    alt: ""
+  }, a("span", {
+    class: "brand-mark",
+    html: B.play
   }), "Watcher"), a("nav", {
     class: "nav"
-  }, a("a", {
-    href: "#/",
-    class: e === "" ? "on" : null
-  }, "Home"), a("a",{class:"phone-only",href:"#/search"},"Search"),a("a", {
-    href: "#/list",
-    class: e === "list" ? "on" : null
-  }, "My List"), a("a", {
-    href: "#/settings",
-    class: e === "settings" ? "on" : null
-  }, "Profile")), a("div", {
+  }, tab("#/", e === "", "home", "Home"), tab("#/search", e === "search", "search", "Search", "phone-only"),
+     tab("#/list", e === "list", "plus", "My List"), tab("#/settings", e === "settings", "person", "Profile")), a("div", {
     class: "spacer"
   }), a("label", {
     class: "search-box"
@@ -1578,7 +1579,8 @@ function E(e, {
   wide: r,
   onDismiss: i,
   dismissLabel: dl,
-  detailOnly = false
+  detailOnly = false,
+  current = false
 } = {}) {
   const art = r ? (ie(e) || e.poster) : e.poster;
   let o = e.posterShape === "landscape" ? "wide" : e.posterShape === "square" ? "square" : "",
@@ -1586,9 +1588,15 @@ function E(e, {
       src: art,
       alt: "",
       loading: "lazy",
-      onerror: p => p.target.replaceWith(a("span", {
-        class: "fallback"
-      }, e.name))
+      onerror: p => {
+        // A wide card whose backdrop is missing shows the poster before falling back to the title.
+        if (e.poster && p.target.dataset.tried !== "poster" && p.target.src !== e.poster) {
+          p.target.dataset.tried = "poster";
+          p.target.src = e.poster;
+          return;
+        }
+        p.target.replaceWith(a("span", {class: "fallback"}, e.name));
+      }
     }) : a("span", {
       class: "fallback"
     }, e.name),
@@ -1621,7 +1629,7 @@ function E(e, {
       class: "cap"
     }, a("b", {}, e.name), s) : null);
   if (r) u.children[0].append(a("span",{class:"resume-play","aria-hidden":"true"},F("play")));
-  const wrap = a("div",{class:"card-wrap"},u);
+  const wrap = a("div",{class:"card-wrap" + (current ? " current" : "")},u);
   const options = a("button",{class:"card-menu","aria-label":"Options for "+e.name, title:"Details and options",
     onclick:()=>cardMenu(e,wrap,i,dl,r)}, "•••");
   wrap.append(options);
@@ -1693,15 +1701,15 @@ function Ft(e, t) {
     o = a("div"),
     l = a("div"),
     d = a("div");
-  const charts=a("div");
-  Re(e, [n,s,quickLinks(),r,i,charts,o,l,d]);
+  const charts=a("div"), sportsSlot=a("div"), explore=exploreTiles();
+  Re(e, [n,s,r,explore.el,i,sportsSlot,charts,o,l,d]);
   loadCharts().then(rows=>{
     if(!t())return;
     charts.replaceChildren(...rows.map(row=>O(row.title,row.items.map(item=>
       a("div",{class:"ranked"},a("span",{class:"rank"},String(item.rank)),Ni(item))))));
   }).catch(()=>{});
   let u = jt();
-  u.length && r.append(O("Continue Watching", u.slice(0, 30).map(h => {
+  u.length && r.append(O("Continue Watching", u.slice(0, 30).map((h, index) => {
     let v = Z(h),
       I = h.videoId && h.videoId !== h.id ? h.videoId.split(":") : null,
       _ = I && I.length >= 3 ? `S${I[I.length - 2]} E${I[I.length - 1]}` : h.duration ? `${Math.max(1, Math.round((h.duration - h.timeOffset) / 6e4))} min left` : null;
@@ -1711,7 +1719,8 @@ function Ft(e, t) {
       caption: [_, I && I.length>=3 && h.duration && h.timeOffset>1 ? Math.max(1,Math.ceil((h.duration-h.timeOffset)/60000))+" min left":null].filter(Boolean).join(" · "),
       onDismiss: C => {
         C.preventDefault(), _t(h), C.target.closest(".card-wrap").remove(), K("Removed from Continue Watching");
-      }
+      },
+      current: index === 0
     });
   })));
   let p = Ke();
@@ -1738,7 +1747,7 @@ function Ft(e, t) {
       const h={recommended:unique(data.recommended),fresh:unique(data.fresh),gems:unique(data.gems||[]),
         because:data.because.map(row=>({...row,items:unique(row.items)})).filter(row=>row.items.length),
         trending:unique(data.trending)};
-      t() && (i.replaceChildren(...(h.recommended.length ? [O("Recommended for You", h.recommended.map(Ni))] : [])), l.replaceChildren(...(h.trending.length ? [O("Trending Now", h.trending.map(Ni))] : []), ...(h.fresh.length ? [O("New for You", h.fresh.map(Ni))] : []), ...(h.gems?.length ? [O("Hidden Gems", h.gems.map(Ni))] : []), ...h.because.map(v => O(v.title, v.items.map(Ni)))), b([...h.recommended.slice(0, 6), ...h.trending.slice(0, 4)]));
+      t() && (i.replaceChildren(...(h.recommended.length ? [O("Picked for You", h.recommended.map(Ni))] : [])), l.replaceChildren(...(h.trending.length ? [O("Trending Now", h.trending.map(Ni))] : []), ...(h.fresh.length ? [O("New for You", h.fresh.map(Ni))] : []), ...(h.gems?.length ? [O("Hidden Gems", h.gems.map(Ni))] : []), ...h.because.map(v => O(v.title, v.items.map(Ni)))), b([...h.recommended.slice(0, 6), ...h.trending.slice(0, 4)]));
     };
   const cache = c.recs;
   if (cache.key !== m) {
@@ -1751,15 +1760,19 @@ function Ft(e, t) {
 
   const sportsList = sportsCatalogs()[0];
   if (sportsList) {
-    const slot = a("div");
-    d.before?.(slot);
     U.catalog(sportsList.addon, sportsList.catalog).then(items => {
-      if (t() && items.length) slot.replaceChildren(O("Live Sports", items.slice(0, 20).map(I => E(I)), {seeAll: "#/shelf/sports"}));
+      if (!t() || !items.length) return;
+      explore.art("sports", ie(items[0]) || items[0].poster);
+      sportsSlot.replaceChildren(O("Live Sports", items.slice(0, 20).map(I => E(I, {wide: true, caption: eventStatus(I)})), {seeAll: "#/shelf/sports"}));
     }).catch(() => {});
   }
   let y = Ht(),
     k = y.map(h => h.addon.transportUrl + h.catalog.type + h.catalog.id).join(),
     S = h => {
+      for (const kind of ["movie", "series"]) {
+        const pick = h.flatMap(v => v.items).find(v => v.type === kind && v.background);
+        if (pick) explore.art(kind, pick.background);
+      }
       t() && (d.replaceChildren(...h.map(v => O(Ce(v.addon, v.catalog), v.items.map(I => E(I)), {
         seeAll: `#/catalog?addon=${encodeURIComponent(v.addon.transportUrl)}&type=${encodeURIComponent(v.catalog.type)}&id=${encodeURIComponent(v.catalog.id)}`
       }))), setTimeout(() => b(h[0]?.items.slice(0, 8) || []), c.recs.data ? 0 : 2500), !h.length && !u.length && !p.length && c.addons.length && d.append(a("div", {
@@ -1799,7 +1812,7 @@ function Kt(e) {
     class: "hero-title"
   }, e.name), a("p", {
     class: "hero-meta"
-  }, [e.releaseInfo, oe(e.type), e.imdbRating ? "\u2605 " + e.imdbRating : null].filter(Boolean).join("   ")), e.description ? a("p", {
+  }, [e.releaseInfo, e.genres?.[0] || oe(e.type), e.imdbRating ? "\u2605 " + e.imdbRating : null].filter(Boolean).join("  \u2022  ")), e.description ? a("p", {
     class: "hero-desc"
   }, e.description) : null, a("div", {
     class: "hero-actions"
@@ -1807,25 +1820,40 @@ function Kt(e) {
     class: "btn white",
     href: fe(e, "auto"),
     onclick: event=>{if(e.type==="movie"){event.preventDefault();ue(e,null)}}
-  }, F("play"), c.byId.get(e.id)?.timeOffset>1000?"Resume":"Play Now"), listButton(e), a("a", {
-    class: "btn",
-    href: fe(e)
-  }, F("info"), "More info"))));
+  }, F("play"), c.byId.get(e.id)?.timeOffset>1000?"Resume":"Play"), listButton(e, true), a("a", {
+    class: "btn round",
+    href: fe(e),
+    "aria-label": "More info about " + e.name,
+    title: "More info"
+  }, F("info"), a("span", {class: "label"}, "More info")))));
 }
 var bt = 0,
   V = null;
 function Gt(e, t) {
-  V = a("div", {
-    class: "page"
-  }), e.append(V), Mt(t.get("q") || "");
+  const field = a("input", {type: "search", placeholder: "Movies and shows", "aria-label": "Search", value: t.get("q") || ""});
+  let timer;
+  field.addEventListener("input", () => {
+    clearTimeout(timer), timer = setTimeout(() => {
+      const q = field.value.trim();
+      history.replaceState(null, "", "#/search" + (q ? "?q=" + encodeURIComponent(q) : "")), Mt(q);
+    }, 350);
+  });
+  V = a("div", {class: "results"});
+  e.append(a("div", {class: "page search-page"}, a("h1", {}, "Search"), a("label", {class: "page-search"}, F("search"), field), V)),
+    Mt(t.get("q") || "");
 }
 async function Mt(e) {
   let t = ++bt;
   if (!V) return;
   if (!e) {
-    V.replaceChildren(a("div", {
-      class: "empty"
-    }, a("h2", {}, "Search"), "Type a movie, show or person in the search box."));
+    // Before typing: popular titles to browse.
+    const popular = [...(c.home.rows || []).flatMap(r => r.items)];
+    loadCharts().catch(() => []).then(rows => {
+      if (t !== bt) return;
+      const seen = new Set(), items = [...rows.flatMap(r => r.items), ...popular].filter(v => !seen.has(v.id) && seen.add(v.id)).slice(0, 40);
+      V.replaceChildren(...(items.length ? [a("div", {class: "grid big"}, items.map(v => E(v)))]
+        : [a("div", {class: "empty"}, "Type a movie or show to search your addons.")]));
+    });
     return;
   }
   V.replaceChildren(a("h1", {}, `Results for \u201C${e}\u201D`), D());
@@ -1834,12 +1862,9 @@ async function Mt(e) {
   if (V.replaceChildren(a("h1", {}, `Results for \u201C${e}\u201D`)), !n.length) return V.append(a("div", {
     class: "empty"
   }, a("h2", {}, "No matches"), "Try a different spelling, or search for the original title."));
-  let s = a("div", {
-    style: {
-      margin: "0 calc(var(--gutter) * -1)"
-    }
-  }, n.map(r => O(Ce(r.addon, r.catalog), r.items.map(i => E(i)))));
-  V.append(s);
+  // Every addon's answers in one grid, each title once.
+  const seen = new Set();
+  V.append(a("div", {class: "grid big"}, n.flatMap(r => r.items).filter(i => !seen.has(i.id) && seen.add(i.id)).map(i => E(i))));
 }
 function Yt() {
   let e = [];
@@ -1981,7 +2006,7 @@ function Xt(e, t) {
     class: "empty"
   }, a("h2", {}, "Your list is empty"), "Open a movie or show and choose Add to My List. It syncs across all your devices."));
   i.append(a("div", {
-    class: "grid"
+    class: "grid big"
   }, s.map(o => E(Z(o)))));
 }
 async function Qt(e, t, n, s, r) {
@@ -2017,18 +2042,20 @@ async function Qt(e, t, n, s, r) {
     f = Ct(o.id, b ? b.id : le(o)),
     y = l ? `${f ? "Resume" : "Play"} ${H(b)}` : f ? "Resume" : "Play",
     k = a("button", {
-      class: "btn"
+      class: "btn round"
     }),
     S = () => {
       let C = !!u()?.isInLibrary;
-      k.replaceChildren(F(C ? "check" : "plus"), C ? "In My List" : "Add to My List");
+      k.replaceChildren(F(C ? "check" : "plus"), a("span", {class: "label"}, C ? "In My List" : "Add to My List"));
+      k.setAttribute("aria-label", C ? "Remove from My List" : "Add to My List");
     };
   k.onclick = () => {
     let C = Nt(o);
     S(), K(C ? "Added to My List" : "Removed from My List");
   }, S();
   let h = () => l ? ue(o, p()) : ue(o, null),
-    v = [o.releaseInfo, o.runtime, l ? `${Oe(o).filter(C => C > 0).length} seasons` : null].filter(Boolean);
+    seasonsCount = l ? Oe(o).filter(C => C > 0).length : 0,
+    v = [o.releaseInfo, o.genres?.[0], l ? null : o.runtime, l ? (seasonsCount === 1 ? "1 Season" : `${seasonsCount} Seasons`) : null].filter(Boolean);
   e.append(a("section", {
     class: "hero detail-hero"
   }, a("div", {
@@ -2061,9 +2088,9 @@ async function Qt(e, t, n, s, r) {
   }, a("button", {
     class: "btn white",
     onclick: h
-  }, F("play"), y), k, a("details", {class: "more-options inline"}, a("summary", {class: "btn", "aria-label": "More playback options"}, "\u22ef"),
+  }, F("play"), y), k, a("details", {class: "more-options inline"}, a("summary", {class: "btn round", "aria-label": "More playback options"}, "\u22ef"),
     f ? a("button",{class:"btn small",onclick:()=>ue(o,p(),true,true)},"Start Over") : null,
-    a("button", {class: "btn small", onclick: () => me(o, p())}, "Choose Stream"))), titleActions(o), f && m?.duration ? a("p", {
+    a("button", {class: "btn small", onclick: () => me(o, p())}, "Choose Stream"))), f && m?.duration ? a("p", {
     class: "resume-note"
   }, a("span", {
     class: "bar"
@@ -2071,9 +2098,12 @@ async function Qt(e, t, n, s, r) {
     style: {
       width: m.progress * 100 + "%"
     }
-  })), `${et(f)} watched`) : null, o.genres?.length ? a("p", {
+  })), m.duration > m.timeOffset ? `${Math.max(1, Math.ceil((m.duration - m.timeOffset) / 60000))} min left` : `${et(f)} watched`) : null,
+    titleActions(o), o.genres?.length ? a("p", {
     class: "genres"
   }, o.genres.slice(0, 5).join(", ")) : null))), l && e.append(en(o, d, b));
+  // On a phone the story comes after the episodes, like the streaming apps.
+  o.description && e.append(a("p", {class: "after-desc"}, o.description));
   let I = a("div");
   e.append(I), qe(o).then(C => {
     r() && C.length && I.append(O("More Like This", C.map(be => E(be))));
@@ -2125,16 +2155,17 @@ function en(e, t, n) {
           style: {
             width: b * 100 + "%"
           }
-        })) : null), a("div", {}, a("div", {
+        })) : null), a("div", {}, a("h3", {}, (u.episode != null && u.title ? `${u.episode}. ` : "") + (u.title || H(u))), a("div", {
           class: "num"
-        }, H(u), p ? `  \xB7  ${new Date(u.released).toLocaleDateString()}` : "", g ? "  \xB7  Up next" : ""), a("h3", {}, u.title || H(u)), u.overview ? a("p", {}, u.overview) : null));
+        }, [p ? `Coming ${new Date(u.released).toLocaleDateString()}` : H(u), g ? "Up next" : null].filter(Boolean).join("  \xB7  ")),
+          u.overview ? a("p", {}, u.overview) : null), p ? null : a("span", {class: "ep-play", html: B.play}));
       }));
     };
   return d(), a("section", {
     class: "section"
   }, a("div", {
     class: "season-bar"
-  }, a("h2", {}, "Episodes"), s.length > 1 ? o : null), i);
+  }, s.length > 1 ? a("label", {class: "season-pick"}, o, F("chevron")) : a("h2", {}, r === 0 ? "Specials" : `Season ${r ?? 1}`)), i);
 }
 async function Tt(e, t, n) {
   let s = U.streamAddons(c.addons, e.type, t);
@@ -3287,9 +3318,12 @@ function lockPlayer(state){
   }},"Unlock controls"));
   state.root.append(lock);
 }
-function listButton(item){
-  const button=a("button",{class:"btn",onclick:()=>label(Nt(item))});
-  function label(saved){button.replaceChildren(F(saved?"check":"plus"),saved?"In My List":"My List")}
+function listButton(item, round){
+  const button=a("button",{class:"btn"+(round?" round":""),onclick:()=>label(Nt(item))});
+  function label(saved){
+    button.replaceChildren(F(saved?"check":"plus"),a("span",{class:"label"},saved?"In My List":"My List"));
+    button.setAttribute("aria-label",saved?"Remove from My List":"Add to My List");
+  }
   label(c.byId.get(item.id)?.isInLibrary);
   return button;
 }
@@ -3299,8 +3333,22 @@ function spotlight(host,items,active){
   const box=a("div",{class:"spotlight"});
   function render(){
     const hero=Kt(items[current]);
+    if(items.length>1){
+      hero.querySelector(".hero-copy").append(a("div",{class:"dots",role:"tablist","aria-label":"Featured titles"},
+        items.map((item,index)=>a("button",{class:"dot"+(index===current?" on":""),role:"tab","aria-selected":index===current?"true":"false",
+          "aria-label":"Feature "+(index+1)+" of "+items.length+", "+item.name,onclick:()=>{current=index;render()}}))));
+    }
     box.replaceChildren(hero);
   }
+  // Swipe sideways on a phone to move between featured titles.
+  let swipeFrom=null;
+  box.addEventListener("pointerdown",event=>{if(event.pointerType==="touch")swipeFrom=[event.clientX,event.clientY]});
+  box.addEventListener("pointerup",event=>{
+    if(!swipeFrom||items.length<2)return;
+    const dx=event.clientX-swipeFrom[0], dy=event.clientY-swipeFrom[1]; swipeFrom=null;
+    if(Math.abs(dx)>40 && Math.abs(dx)>Math.abs(dy)*1.5){current=(current+(dx<0?1:-1)+items.length)%items.length;render()}
+  });
+  box.addEventListener("pointercancel",()=>{swipeFrom=null});
   host.replaceChildren(box);render();
   if(items.length>1 && window.matchMedia && !window.matchMedia("(prefers-reduced-motion: reduce)").matches){
     spotlightTimer=setInterval(()=>{
@@ -3309,6 +3357,34 @@ function spotlight(host,items,active){
       current=(current+1)%items.length;render();
     },12000);
   }
+}
+/** Explore: Movies, TV Shows and Sports, each over artwork from your own catalogs once they load. */
+function exploreTiles(){
+  const tile=(kind,label,href)=>a("a",{class:"explore-tile",href,"data-kind":kind},a("span",{},label));
+  const tiles=[tile("movie","Movies","#/discover?type=movie"),tile("series","TV Shows","#/discover?type=series"),
+    ...(sportsCatalogs().length?[tile("sports","Sports","#/shelf/sports")]:[])];
+  const el=a("section",{class:"row explore"},a("div",{class:"row-head"},a("h2",{},"Explore")),a("div",{class:"explore-tiles"},tiles));
+  return {el,art(kind,url){
+    const t=tiles.find(x=>x.dataset.kind===kind);
+    if(t&&url&&!t.dataset.art){t.dataset.art="1";t.style.backgroundImage=`url("${String(url).replace(/"/g,"%22")}")`}
+  }};
+}
+/** "Live now", a stopped game's status, or its start time ("4:30 PM" today). */
+// Same rules as the apps: an explicit stop status wins, a future start is never "live",
+// and a game whose start passed without a live flag shows nothing rather than a guess.
+const offStatuses=["postponed","canceled","cancelled","suspended","abandoned","delayed","final","finished","ended","completed","ft","full time","full-time","aet"];
+function eventStatus(item){
+  const raw=String(item.status||"").trim(), status=raw.toLowerCase();
+  const stamp=item.startTime;
+  let when=stamp?new Date(/^\d{10}$|^\d{13}$/.test(String(stamp))?Number(String(stamp).length===10?stamp*1000:stamp):stamp):null;
+  if(when&&isNaN(when))when=null;
+  const playing=["live","in progress","in_progress","inprogress"].includes(status);
+  if(offStatuses.includes(status))return raw.replace(/\b\w/g,ch=>ch.toUpperCase());
+  const upcoming=!!when&&when>new Date();
+  if(!upcoming&&(item.liveFlag??playing)&&(!status||playing))return "Live now";
+  if(!when)return null;
+  const today=when.toDateString()===new Date().toDateString();
+  return when.toLocaleString([],today?{hour:"numeric",minute:"2-digit"}:{weekday:"short",hour:"numeric",minute:"2-digit"});
 }
 function quickLinks(){
   return a("nav",{class:"shortcuts","aria-label":"Browse collections"},
